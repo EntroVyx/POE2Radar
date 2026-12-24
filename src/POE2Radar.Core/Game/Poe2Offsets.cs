@@ -674,7 +674,8 @@ public static class Poe2
     /// <summary>Steam 27464856. Validated all 1,007 source/target pairs against the live node grids.</summary>
     public static class AtlasGraph
     {
-        public const int ConnectionsVec = 0x5F8;
+        public const int ConnectionsVec = 0x648; // Steam 27615557 (2026-12-23): moved +0x50 from 0x5F8
+        public const int PreviousConnectionsVec = 0x5F8; // Steam 27464856
         public const int StandaloneConnectionsVec = 0x5F0;
         public const int EarlierConnectionsVec = 0x5E8;
         public const int EdgeStride     = 20;

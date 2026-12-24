@@ -333,6 +333,7 @@ public sealed class Poe2Atlas
     {
         if (_graphOffset != 0 && TryReadGraph(_graphOffset, nodes)) return;
         if (TryReadGraph(Poe2.AtlasGraph.ConnectionsVec, nodes) ||
+            TryReadGraph(Poe2.AtlasGraph.PreviousConnectionsVec, nodes) ||
             TryReadGraph(Poe2.AtlasGraph.StandaloneConnectionsVec, nodes) ||
             TryReadGraph(Poe2.AtlasGraph.EarlierConnectionsVec, nodes) ||
             TryReadGraph(Poe2.AtlasGraph.ConnectionsVec, nodes, requireStrongMatch: false)) return;
