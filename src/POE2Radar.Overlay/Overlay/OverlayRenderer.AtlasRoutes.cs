@@ -29,6 +29,7 @@ public sealed partial class OverlayRenderer
         AtlasTargetClass.Citadel or AtlasTargetClass.Castle => (3.5f, 0.95f),
         AtlasTargetClass.Boss => (3.1f, 0.92f),
         AtlasTargetClass.Tower => (2.8f, 0.9f),
+        AtlasTargetClass.Island => (2.8f, 0.9f),
         AtlasTargetClass.Unique => (2.4f, 0.85f),
         _ => (1.6f, 0.55f),
     };
@@ -40,6 +41,7 @@ public sealed partial class OverlayRenderer
         AtlasTargetClass.Castle => "Shield",
         AtlasTargetClass.Boss => "Skull",
         AtlasTargetClass.Tower => "Triangle",
+        AtlasTargetClass.Island => "Diamond",
         AtlasTargetClass.Unique => "Gem",
         _ => null,
     };

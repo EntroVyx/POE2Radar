@@ -1,6 +1,7 @@
 using System.Globalization;
 using POE2Radar.Core.Game;
 using POE2Radar.Overlay;
+using POE2Radar.Overlay.Atlas;
 using POE2Radar.Overlay.Pricing;
 using POE2Radar.Overlay.Web;
 using POE2Radar.Overlay.Navigation;
@@ -306,6 +307,84 @@ Check(ExchangeHistory.WeightedMedian([]) is null, "No trades, no price");
 Check(PriceBook.Choose(new(2450, 40, 9), 9149) == (2450, false), "Steady exchange trades win over poe.ninja");
 Check(PriceBook.Choose(new(195, 2, 1), 3.5) == (3.5, true), "One odd hour that disagrees takes the lower price, marked");
 Check(PriceBook.Choose(new(10, 2, 1), 11) == (10, false), "One hour that agrees is fine");
+{
+    // A tilted plane: the horizon lies at grid Y = 100.
+    static AtlasPlane.Sample At(int gx, int gy, float jitter = 0)
+    {
+        var w = 1 - gy / 100f;
+        return new(gx, gy, (gx * 60f + 1000) / w + jitter, (800 - gy * 40f) / w - jitter);
+    }
+    var samples = new List<AtlasPlane.Sample>();
+    for (var x = -12; x <= 12; x += 2) for (var y = -12; y <= 12; y += 3) samples.Add(At(x, y, (x * 7 + y) % 5 * 4));
+    samples.Add(new(3, 3, 90000, -5000)); samples.Add(new(5, 1, -4000, 70));   // unreadable nodes
+    var plane = AtlasPlane.Fit(samples, 80);
+    Check(plane != null, "Atlas projection found despite broken nodes");
+    var far = plane!.Project(20, 40, 1000, 800, out var behind); var real = At(20, 40);
+    Check(!behind && Math.Abs(far.X - real.X) < 120 && Math.Abs(far.Y - real.Y) < 120, "Unloaded node placed from its grid position alone");
+    var mirrored = At(20, 160); var right = plane.Project(20, 160, 1000, 800, out behind);
+    Check(behind && right.X > 1000 && right.Y < 800 && mirrored.X < 1000, "A map behind the horizon is pointed at on its true side");
+    Check(AtlasPlane.Fit(samples.Take(5).ToArray()) == null, "Too few nodes give no projection");
+}
+{
+    var rules = new Dictionary<string, HideoutRewardRule> { ["Chaos Orb"] = new() { Star = true, MinCount = 3 }, ["Scrap"] = new() { Hide = true } };
+    Check(HideoutRewards.Judge("3x Chaos Orb", rules, 500, 36) == RewardVerdict.Starred, "A starred reward ignores the least value");
+    Check(HideoutRewards.Judge("2x Chaos Orb", rules, 0, 24) == RewardVerdict.Hidden, "Too small a stack is hidden");
+    Check(HideoutRewards.Judge("Scrap", rules, 0, 900) == RewardVerdict.Hidden, "Hidden reward");
+    Check(HideoutRewards.Judge("10x Vaal Orb", rules, 50, 40) == RewardVerdict.Hidden && HideoutRewards.Judge("10x Vaal Orb", rules, 30, 40) == RewardVerdict.Shown, "Least value");
+    Check(HideoutRewards.Judge("Unique Belt", rules, 500, null) == RewardVerdict.Shown && HideoutRewards.Judge("", rules, 500, null) == RewardVerdict.Shown, "Unknown value is never hidden");
+    Check(HideoutRewards.Catalog.Count == 1249 && HideoutRewards.Catalog.All(k => AtlasTarget.ParseReward(k.Name).Count == 1) && AtlasTarget.ParseReward("10,000x Hiveblood") == (10000, "Hiveblood") && HideoutRewards.Catalog.Any(k => k.Name == "Chaos Orb"), "Reward catalogue is embedded");
+}
+{
+    static Poe2Atlas.AtlasNodeLive Node(int x, string code, string kind, bool done, string? reward) => new(1, 0, 0, (byte)(done ? 3 : 0), 0, 0, 0, 0, 0, 40, 40, 1, true, 0,
+        x, 0, "Map", code, Array.Empty<string>(), false, done, kind, "", "", Array.Empty<string>(), reward);
+    var file = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+    try
+    {
+        var now = new DateTime(2026, 12, 23, 12, 0, 0, DateTimeKind.Utc);
+        var memory = new HideoutMemory(file);
+        memory.Update([Node(1, "HideoutDivine", Poe2Atlas.PlayerHideoutKind, false, "3x Chaos Orb")], now);
+        Check(memory.All().Count == 0, "Nothing is remembered before the character is known");
+        memory.Select("League", "One");
+        memory.Update([Node(1, "HideoutDivine", Poe2Atlas.PlayerHideoutKind, false, "3x Chaos Orb"), Node(2, "HideoutSummit", Poe2Atlas.PlayerHideoutKind, false, "")], now);
+        memory.Update([Node(9, "MapX", "Normal", false, null)], now.AddMinutes(1));
+        Check(memory.All().Count == 2, "Hideouts survive their region unloading");
+        memory.Select("League", "Two");
+        Check(memory.All().Count == 0, "Each character has its own hideouts");
+        var again = new HideoutMemory(file); again.Select("League", "One");
+        Check(again.All().Count == 2, "Hideouts survive a restart");
+        again.Update([Node(1, "", "Normal", false, null)], now.AddMinutes(2)); again.Update([Node(1, "", "Normal", false, null)], now.AddMinutes(3));
+        Check(again.All().Count == 2, "A node still loading proves nothing");
+        again.Update([Node(1, "HideoutDivine", Poe2Atlas.PlayerHideoutKind, true, "3x Chaos Orb")], now.AddMinutes(4));
+        Check(again.All().Single().GridX == 2, "A collected hideout is forgotten");
+        again.Update([Node(2, "MapX", "Normal", false, null)], now.AddMinutes(5));
+        Check(again.All().Count == 1, "One odd read is not enough to forget");
+        again.Update([Node(2, "MapX", "Normal", false, null)], now.AddMinutes(6));
+        Check(again.All().Count == 0, "A map that turns out not to be a hideout is forgotten");
+    }
+    finally { File.Delete(file); }
+}
+{
+    // Line 0..6 with a branch 2-7: run 1 and 2, then 7 is one more and 4 two more.
+    var graph = new Dictionary<(int X, int Y), List<(int X, int Y)>>();
+    void Link(int a, int b) { foreach (var (p, q) in new[] { (a, b), (b, a) }) { if (!graph.TryGetValue((p, 0), out var l)) graph[(p, 0)] = l = new(); l.Add((q, 0)); } }
+    for (var i = 0; i < 6; i++) Link(i, i + 1); Link(2, 7);
+    var stops = SeaRoute.Plan(graph, new HashSet<(int X, int Y)> { (0, 0) }, new HashSet<(int X, int Y)> { (1, 0) }, new Dictionary<(int X, int Y), int> { [(4, 0)] = 3, [(7, 0)] = 3 }, 5);
+    Check(stops.Count == 2 && stops[^1].Maps == 5, "Both islands within five maps, shared maps counted once");
+    Check(SeaRoute.Plan(graph, new HashSet<(int X, int Y)> { (0, 0) }, new HashSet<(int X, int Y)> { (1, 0) }, new Dictionary<(int X, int Y), int> { [(4, 0)] = 3 }, 3).Count == 0, "An island out of reach is not planned");
+}
+{
+    static RitualPlan Plan(int tribute, int rerolls, bool king, params RitualOffer[] offers) => RitualPlanner.Plan(offers, tribute, rerolls, king, 0.1, 100, 300);
+    Check(Plan(3000, 1, true, new RitualOffer(150, 2000, false)).Steps[0] is { Act: RitualAct.Take, Offer: 0, Left: 1000 }, "Affordable reward above the threshold is taken");
+    Check(Plan(500, 1, true, new RitualOffer(150, 2000, false)).Steps[0] is { Act: RitualAct.Defer, Left: 300 }, "Too expensive now: deferred");
+    Check(Plan(100, 1, true, new RitualOffer(150, 2000, false)) is { Missed: 0 }, "Not even deferrable: reported");
+    Check(Plan(1500, 1, true, new RitualOffer(90, 500, false)).Steps[0].Act == RitualAct.Reroll, "Nothing above the threshold: reroll");
+    Check(Plan(900, 0, true, new RitualOffer(90, 500, false)).Steps is [{ Act: RitualAct.Spend }, { Act: RitualAct.King, Left: 0 }], "Leftover tribute buys what beats the king, he gets the rest");
+    Check(Plan(900, 0, true, new RitualOffer(4, 500, false)).Steps[0].Act == RitualAct.King, "The king beats a poor deal");
+    Check(Plan(3000, 1, true, new RitualOffer(150, 2000, true)).Steps[0].Act == RitualAct.Reroll, "An already deferred reward is left alone");
+    Check(Plan(3000, 0, false, new RitualOffer(null, 500, false)).Steps[0].Act == RitualAct.Done, "Unpriced rewards are never suggested");
+    var view = new Poe2Live.RitualView([default], [new(0, 0, false)], 3000, 1, false, default, default, default, default);
+    Check(!RitualGuide.Readable(view, [150d], 100) && RitualGuide.Readable(view, [5d], 100) && !RitualGuide.Readable(view with { Tribute = -1 }, [5d], 100), "No suggestion from half a reading");
+}
 
 var cache = Path.GetTempFileName();
 try

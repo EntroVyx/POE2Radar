@@ -59,6 +59,9 @@ public sealed class ApiServer : IDisposable
     private readonly Func<object>? _atlas;
     // Atlas node selection (element addresses) to highlight in-game; draw-only, loopback-gated.
     private readonly Action<IReadOnlyList<long>>? _atlasSelect;
+    // Hideout reward choices: the full table, and one edit at a time.
+    private readonly Func<object>? _hideoutRewards;
+    private readonly Action<JsonElement>? _hideoutRewardsEdit;
     // Atlas highlight rules (tag + colour + track/arrow) — only matching nodes draw in-game; loopback-gated.
     private readonly Action<IReadOnlyList<(string tag, string color, bool track, bool nav, bool arrow)>>? _atlasHighlight;
     // Version/update info provider ({current, latest, updateAvailable, url}) for the dashboard banner.
@@ -90,7 +93,9 @@ public sealed class ApiServer : IDisposable
         int port = 7777,
         Func<object>? expeditionProvider = null,
         Func<string, object>? expeditionAction = null,
-        Func<object>? stashProvider = null)
+        Func<object>? stashProvider = null,
+        Func<object>? hideoutRewards = null,
+        Action<JsonElement>? hideoutRewardsEdit = null)
     {
         _state = state;
         _atlas = atlasProvider;
@@ -100,6 +105,8 @@ public sealed class ApiServer : IDisposable
         _expedition = expeditionProvider;
         _expeditionAction = expeditionAction;
         _stashValue = stashProvider;
+        _hideoutRewards = hideoutRewards;
+        _hideoutRewardsEdit = hideoutRewardsEdit;
         _settings = settings;
         _navGet = navGet;
         _navToggle = navToggle;
@@ -405,6 +412,24 @@ public sealed class ApiServer : IDisposable
                 break;
             }
 
+            case "/api/hideout-rewards":
+            {
+                if (ctx.Request.HttpMethod == "POST")
+                {
+                    // Requiring JSON makes a browser ask first, so another website cannot post here.
+                    if (!IsLoopbackHost(ctx.Request) || ctx.Request.ContentType?.StartsWith("application/json", StringComparison.OrdinalIgnoreCase) != true)
+                    { Write(ctx, 403, JsonSerializer.Serialize(new { error = "forbidden" }, Json)); break; }
+                    try
+                    {
+                        using var doc = JsonDocument.Parse(ReadBody(ctx));
+                        if (doc.RootElement.ValueKind == JsonValueKind.Object) _hideoutRewardsEdit?.Invoke(doc.RootElement);
+                    }
+                    catch (Exception ex) when (ex is JsonException or InvalidOperationException) { Write(ctx, 400, JsonSerializer.Serialize(new { error = "bad request" }, Json)); break; }
+                }
+                Write(ctx, 200, JsonSerializer.Serialize(_hideoutRewards?.Invoke() ?? new { rewards = Array.Empty<object>() }, Json));
+                break;
+            }
+
             case "/api/atlas-highlight":
             {
                 // Set the active atlas highlight rules (content tags). Only matching nodes draw in-game.
@@ -593,6 +618,9 @@ public sealed class ApiServer : IDisposable
         atlasContentIconSize = _settings.AtlasContentIconSize,
         atlasRouteArrowSpacing = _settings.AtlasRouteArrowSpacing,
         atlasRouteWidth = _settings.AtlasRouteWidth,
+        atlasRememberHideouts = _settings.AtlasRememberHideouts,
+        atlasIslandHints = _settings.AtlasIslandHints,
+        atlasSeaRouteMaps = _settings.AtlasSeaRouteMaps,
         atlasGroups = _settings.AtlasGroups,
     };
 
@@ -669,6 +697,9 @@ public sealed class ApiServer : IDisposable
                 case "atlasContentIconSize" when TryFloat(p.Value, out var f): _settings.AtlasContentIconSize = Math.Clamp(f, 12f, 64f); applied.Add(p.Name); break;
                 case "atlasRouteArrowSpacing" when TryFloat(p.Value, out var f): _settings.AtlasRouteArrowSpacing = Math.Clamp(f, 1.5f, 18f); applied.Add(p.Name); break;
                 case "atlasRouteWidth" when TryFloat(p.Value, out var f): _settings.AtlasRouteWidth = Math.Clamp(f, 0.5f, 2.5f); applied.Add(p.Name); break;
+                case "atlasRememberHideouts" when TryBool(p.Value, out var b): _settings.AtlasRememberHideouts = b; applied.Add(p.Name); break;
+                case "atlasIslandHints" when TryBool(p.Value, out var b): _settings.AtlasIslandHints = b; applied.Add(p.Name); break;
+                case "atlasSeaRouteMaps" when TryFloat(p.Value, out var f): _settings.AtlasSeaRouteMaps = (int)Math.Clamp(f, 0f, 40f); applied.Add(p.Name); break;
                 // Whole-object writes (the dashboard re-POSTs the full sub-object on edit). Parsed,
                 // sanitized/clamped, then swapped in. A malformed sub-object is skipped, not fatal.
                 case "styles" when p.Value.ValueKind == JsonValueKind.Object:
@@ -895,6 +926,7 @@ public sealed class ApiServer : IDisposable
             parsed.UniqueMinEx = Math.Max(0, parsed.UniqueMinEx);
             parsed.CurrencyMinEx = Math.Max(0, parsed.CurrencyMinEx);
             parsed.OtherMinEx = Math.Max(0, parsed.OtherMinEx);
+            parsed.RitualWorthEx = Math.Clamp(parsed.RitualWorthEx, 1, 1_000_000);
             parsed.MinQuantity = Math.Clamp(parsed.MinQuantity, 0, 100000);
             parsed.League = (parsed.League ?? "").Trim();
             parsed.Categories = (parsed.Categories ?? new())

@@ -2,7 +2,7 @@ namespace POE2Radar.Core.Game;
 
 /// <summary>What an Atlas destination is, in ascending order of importance. Drives how strongly its route
 /// and marker are drawn, and which one stays on top where routes meet.</summary>
-public enum AtlasTargetClass { Other, Unique, Tower, Boss, Castle, Citadel, PlayerHideout }
+public enum AtlasTargetClass { Other, Unique, Island, Tower, Boss, Castle, Citadel, PlayerHideout }
 
 public static class AtlasTarget
 {
@@ -50,9 +50,10 @@ public static class AtlasTarget
     {
         var text = reward.Trim();
         var digits = 0;
-        while (digits < text.Length && char.IsAsciiDigit(text[digits])) digits++;
+        while (digits < text.Length && (char.IsAsciiDigit(text[digits]) || digits > 0 && text[digits] == ',')) digits++;   // "10,000x"
         return digits > 0 && digits < text.Length && text[digits] is 'x' or 'X' &&
-               int.TryParse(text.AsSpan(0, digits), out var count) && count > 0
+               int.TryParse(text.AsSpan(0, digits), System.Globalization.NumberStyles.AllowThousands,
+                   System.Globalization.CultureInfo.InvariantCulture, out var count) && count > 0
             ? (count, text[(digits + 1)..].Trim()) : (1, text);
     }
 }

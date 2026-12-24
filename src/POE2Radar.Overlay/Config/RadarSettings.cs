@@ -150,6 +150,14 @@ public sealed class RadarSettings
     public float AtlasRouteArrowSpacing { get; set; } = 8f;
     // Multiplier over the route widths, which already grow with the destination's importance and the window height.
     public float AtlasRouteWidth { get; set; } = 1f;
+    // Keep pointing at player hideouts whose region the game has unloaded, until their reward is collected.
+    public bool AtlasRememberHideouts { get; set; } = true;
+    // Hideout rewards: per-item choices, and the least a priced reward must be worth (Exalted; unpriced ones always show).
+    public Dictionary<string, Atlas.HideoutRewardRule> AtlasRewardRules { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public double AtlasRewardMinEx { get; set; }
+    // Name and rate the islands of the Uncharted Waters, and draw the way to the best ones within this many maps (0 = no route).
+    public bool AtlasIslandHints { get; set; } = true;
+    public int AtlasSeaRouteMaps { get; set; } = 12;
     // Map colour groups (#7): named sets of map display names → one ring/label colour, so a whole category
     // (Citadels, Halls, Uniques, Expedition) recolours together. Seeded with sensible defaults once
     // (AtlasGroupsSeeded). A node in a group draws in the group colour when it has no per-rule colour.
@@ -660,6 +668,9 @@ public sealed class GroundItemSettings
     // the tag's text. UNIDENTIFIED uniques (name hidden by the game) always use the world-projected reveal.
     // When false, every priced drop uses the older world-projected chip (the pre-tag behavior).
     public bool AnchorValuesToTags { get; set; } = true;
+    // Ritual: suggest what to take, defer, reroll or give to the king. Rewards worth at least this many Exalted are worth stopping for.
+    public bool RitualGuide { get; set; } = true;
+    public double RitualWorthEx { get; set; } = 100;
     // Which item-value category GROUPS get a ground label (see RadarApp.CategoryGroup). Default: uniques +
     // the high-value stackables. Empty list ⇒ nothing shows.
     public List<string> Categories { get; set; } = new()

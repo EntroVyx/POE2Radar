@@ -502,6 +502,9 @@ internal static class DashboardHtml
               <label title="Content icon size (px)">Icon size <input type="number" data-atset="atlasContentIconSize" min="12" max="64" step="1" style="width:56px"></label>
               <label title="Spacing of the directional arrows along routes">Arrow spacing <input type="number" data-atset="atlasRouteArrowSpacing" min="1.5" max="18" step="0.5" style="width:56px"></label>
               <label title="Thickness of all routes (1 = default)">Route width <input type="number" data-atset="atlasRouteWidth" min="0.5" max="2.5" step="0.25" style="width:56px"></label>
+              <label title="Keep an arrow to player hideouts you have seen after the game unloads that part of the Atlas"><input type="checkbox" data-atset="atlasRememberHideouts"> Remember hideouts</label>
+              <label title="Name and rate the islands of the Uncharted Waters before you explore them"><input type="checkbox" data-atset="atlasIslandHints"> Island names</label>
+              <label title="Draw the way to the best islands reachable within this many maps (0 = off)">Island route, maps <input type="number" data-atset="atlasSeaRouteMaps" min="0" max="40" step="1" style="width:56px"></label>
             </div>
 
             <!-- active rules (removable chips) -->
@@ -524,6 +527,24 @@ internal static class DashboardHtml
             <div id="atlasHlTable" style="max-height:460px;overflow:auto;border:1px solid var(--line);border-radius:6px">
               <span class="hint-row" style="padding:8px;display:block">Open the Atlas in-game + Refresh to list filters.</span>
             </div>
+          </div>
+
+          <div class="card" style="grid-column:1/-1">
+            <h3 style="display:flex;align-items:center;gap:10px">Hideout rewards
+              <span class="tag" id="hrStatus">&mdash;</span>
+              <span style="flex:1"></span>
+              <button class="chip" id="hrForget" title="Forget the hideouts remembered for this character">Forget hideouts</button>
+              <button class="chip" id="hrReset" title="Remove every choice below">Reset choices</button>
+            </h3>
+            <div class="hint-row" style="margin:0 0 8px">&#9733; highlights a reward and always shows it. &#10005; hides it. &ldquo;From&rdquo; hides smaller stacks. Rewards without a known price always show.</div>
+            <div id="hrHere" style="margin:0 0 8px;display:flex;gap:6px;flex-wrap:wrap"></div>
+            <div class="controls" style="gap:8px;margin:0 0 8px;flex-wrap:wrap;font-size:12px">
+              <label title="Hide priced rewards worth less than this (exalted)">Hide below <input type="number" id="hrMinEx" min="0" step="1" style="width:70px"> ex</label>
+              <span style="flex:1"></span>
+              <button class="chip" id="hrOnly">My choices only</button>
+              <input type="search" id="hrFilter" placeholder="search a reward&hellip;" style="width:200px">
+            </div>
+            <div id="hrTable" style="max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:6px"></div>
           </div>
 
           <!-- #7 colour groups: a named set of map names that all draw in one ring/label colour. -->
@@ -773,13 +794,21 @@ internal static class DashboardHtml
         <div class="panel-grid">
           <!-- Shared pricing config: applies to BOTH the ground overlay and the hover chip. -->
           <div class="card" style="grid-column:1/-1">
-            <h3>General Pricing <span class="tag">&middot; poe.ninja</span></h3>
-            <div class="row"><div class="rl hint-row">These apply to <b>everything priced</b> below &mdash; ground loot, hover, monolith &amp; ritual rewards. Prices come from poe.ninja for the detected league.</div></div>
+            <h3>General Pricing</h3>
+            <div class="row"><div class="rl hint-row">These apply to <b>everything priced</b> below &mdash; ground loot, hover, monolith &amp; ritual rewards. Items sold on the Currency Exchange are priced by the game&rsquo;s own trades of the last 12 hours, everything else by poe.ninja. A &ldquo;?&rdquo; means few trades, or sources that disagree.</div></div>
             <div class="row"><div class="rl">Price league<small>leave blank to auto-detect your league (HC/SC/Standard) from the game</small></div>
               <input class="numin" type="text" id="giLeague" data-gi="league" placeholder="auto-detect" style="width:200px"></div>
             <div class="row"><div class="rl">Low-listing warning<small>flag a price backed by fewer than N live listings with a &ldquo;?&rdquo; (possible mislisting). 0 = never flag</small></div>
               <input class="numin" type="number" step="1" min="0" data-gi="minQuantity"></div>
             <div class="row"><div class="rl hint-row">Pricing status: <span id="priceStatus" style="color:var(--ink-dim)">&mdash;</span></div></div>
+          </div>
+
+          <div class="card">
+            <h3>Ritual</h3>
+            <div class="row"><div class="rl">Suggest the next step<small>what to take, defer, reroll or give to the king in the Favours window</small></div>
+              <label class="sw"><input type="checkbox" data-gi="ritualGuide"><span class="track"></span><span class="knob"></span></label></div>
+            <div class="row"><div class="rl">Worth taking from<small>exalted; rewards below this are only bought with leftover tribute</small></div>
+              <input class="numin" type="number" step="10" min="1" data-gi="ritualWorthEx"></div>
           </div>
 
           <!-- Ground loot value labels. -->
@@ -1665,7 +1694,49 @@ function renderAtlasGroups(){
   box.querySelectorAll('[data-gdel]').forEach(b=>b.onclick=()=>{ atlasGroupsData.splice(+b.dataset.gdel,1); renderAtlasGroups(); saveAtlasGroups(); });
 }
 document.querySelector('#atlasGroupAdd')?.addEventListener('click',()=>{ atlasGroupsData.push({name:'New group',color:'#E0B341',maps:[]}); renderAtlasGroups(); saveAtlasGroups(); });
+/* ── hideout rewards: which ones to show, hide or highlight ── */
+let hrData=null, hrOnly=false;
+async function loadHideoutRewards(edit){
+  try{
+    const r=await fetch('/api/hideout-rewards', edit?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(edit)}:undefined);
+    if(r.ok) hrData=await r.json();
+  }catch(e){}
+  renderHideoutRewards();
+}
+function renderHideoutRewards(){
+  const d=hrData, box=$('#hrTable'); if(!d||!box) return;
+  const here=d.hideouts||[];
+  $('#hrStatus').textContent=here.length+' to collect';
+  $('#hrHere').innerHTML=here.map(h=>'<span class="tag" style="'+(h.verdict==='Hidden'?'opacity:.45;text-decoration:line-through':h.verdict==='Starred'?'color:#ffe14d':'')+'" title="'+esc(h.map)+'">'+(h.verdict==='Starred'?'&#9733; ':'')+esc(h.reward)+'</span>').join('');
+  if(document.activeElement!==$('#hrMinEx')) $('#hrMinEx').value=d.minEx;
+  const q=($('#hrFilter').value||'').trim().toLowerCase();
+  const all=d.rewards.filter(r=>(!q||r.name.toLowerCase().includes(q))&&(!hrOnly||r.star||r.hide||r.minCount>0))
+    .sort((a,b)=>(b.here-a.here)||((b.ex||0)*b.max-(a.ex||0)*a.max)||a.name.localeCompare(b.name));
+  const rows=all.slice(0,200), num=v=>v.toLocaleString(undefined,{maximumFractionDigits:v>=100?0:v>=1?1:2});
+  const cols='display:grid;grid-template-columns:34px 34px 1fr 90px 120px 80px;gap:8px;align-items:center;padding:4px 8px;border-bottom:1px solid var(--line)';
+  box.innerHTML='<div class="hint-row" style="'+cols+'"><span></span><span></span><span>Reward</span><span>Stack</span><span>Value (ex)</span><span>From</span></div>'
+    +rows.map((r,i)=>'<div style="'+cols+(r.hide?';opacity:.5':'')+'">'
+      +'<button class="chip" data-hr="star" data-i="'+i+'" title="Highlight" style="padding:2px 0;'+(r.star?'color:#ffe14d;border-color:#ffe14d':'')+'">'+(r.star?'&#9733;':'&#9734;')+'</button>'
+      +'<button class="chip" data-hr="hide" data-i="'+i+'" title="Hide" style="padding:2px 0;'+(r.hide?'color:#ff6b6b;border-color:#ff6b6b':'')+'">&#10005;</button>'
+      +'<span>'+esc(r.name)+(r.here?' <span class="tag">'+r.here+' on your Atlas</span>':'')+'</span>'
+      +'<span>'+(r.min===r.max?r.max:r.min+'&ndash;'+r.max)+'</span>'
+      +'<span>'+(r.ex?num(r.ex*r.min)+(r.min===r.max?'':' &ndash; '+num(r.ex*r.max)):'&mdash;')+'</span>'
+      +'<input type="number" min="0" step="1" data-hr="minCount" data-i="'+i+'" value="'+(r.minCount||'')+'" placeholder="any" style="width:64px"></div>').join('')
+    +(all.length>rows.length?'<div class="hint-row" style="padding:8px">'+(all.length-rows.length)+' more. Search to find them.</div>':'')
+    +(rows.length?'':'<div class="hint-row" style="padding:8px">Nothing found.</div>');
+  box.querySelectorAll('[data-hr]').forEach(el=>{
+    const r=rows[+el.dataset.i], k=el.dataset.hr;
+    const send=o=>{ const v={name:r.name,star:r.star,hide:r.hide,minCount:r.minCount,...o}; if(o.star) v.hide=false; if(o.hide) v.star=false; loadHideoutRewards(v); };
+    if(k==='minCount') el.onchange=()=>send({minCount:parseInt(el.value)||0}); else el.onclick=()=>send({[k]:!r[k]});
+  });
+}
+$('#hrFilter')?.addEventListener('input',renderHideoutRewards);
+$('#hrMinEx')?.addEventListener('change',e=>loadHideoutRewards({minEx:parseFloat(e.target.value)||0}));
+$('#hrOnly')?.addEventListener('click',e=>{ hrOnly=!hrOnly; e.target.classList.toggle('on',hrOnly); renderHideoutRewards(); });
+$('#hrReset')?.addEventListener('click',()=>{ if(confirm('Remove every reward choice?')) loadHideoutRewards({reset:true}); });
+$('#hrForget')?.addEventListener('click',()=>{ if(confirm('Forget the remembered hideouts of this character?')) loadHideoutRewards({forget:true}); });
 async function loadAtlas(){
+  loadHideoutRewards();
   $('#atlasStatus').textContent='reading…';
   if(!atlasOptsWired){ atlasOptsWired=true; wireAtlasOpts(); }
   try{ atlasData=await getJSON('/api/atlas'); }catch(e){ atlasData={located:false,note:'request failed'}; }

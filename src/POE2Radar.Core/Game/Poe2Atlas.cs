@@ -409,6 +409,12 @@ public sealed class Poe2Atlas
     /// a node with no edges can't be a route endpoint.</summary>
     public bool GraphHas((int, int) grid) { lock (_nodeLock) return _graph.ContainsKey(grid); }
 
+    /// <summary>A copy of the connection graph.</summary>
+    public Dictionary<(int X, int Y), List<(int X, int Y)>> Graph()
+    {
+        lock (_nodeLock) return _graph.ToDictionary(kv => ((int X, int Y))kv.Key, kv => kv.Value.Select(g => ((int X, int Y))g).ToList());
+    }
+
     public List<(int X, int Y)>? FindPath((int X, int Y) start, (int X, int Y) goal)
     {
         Dictionary<(int, int), List<(int, int)>> g;

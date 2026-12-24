@@ -527,6 +527,7 @@ public static class Poe2
         public const int FlagVisibleBit = 0x0B;  // ✓ visible bit (set when shown)
         public const int FlagModifyPosBit = 0x0A; // when set, PositionModifier (+0x108) is added to the parent pos
         public const int ScaleIndex     = 0x172; // byte; selects which axis scale(s) apply (1=v1,2=v2,3=v1×v2). root=3. 2026-09-05 league patch: -0x18 (was 0x18A).
+        public const int Name           = 0x98;  // inline std::wstring element name (from Polatto's fork, 2026-12-19)
         public const int Text           = 0x358; // ✓ Steam 1.0: std::wstring verified on quest, HUD and ground-loot elements
         public const int SizeW          = 0x270; // ✓ float unscaled width  (atlas node = 40). 2026-09-05 league patch: -0x18 (was 0x288).
         public const int SizeH          = 0x274; // ✓ float unscaled height (atlas node = 40). 2026-09-05 league patch: -0x18 (was 0x28C).
@@ -607,6 +608,11 @@ public static class Poe2
     {
         public const int TileSlotItem = 0x4E0; // ✓ Steam 27491293: visible inventory slots resolve actual hovered items
         public const int AlternateTileSlotItem = 0x4F8; // previous layout; validate RenderItem before use
+        // From Polatto's fork, checked there on 2026-12-23 before, during and after a defer.
+        public const int TileCost = 0x6C8;                  // → { int now; u16 now; u16 full price; … }
+        public const int CostNow = 0x04, CostFull = 0x06;   // now = the fee (a tenth) while the hourglass is on
+        public const ushort CostDeferred = 0xFFFF;          // already deferred: no cost any more
+        public const string DeferButton = "layby_pay_button", KingButton = "tribute_button";   // element names
     }
 
     /// <summary>Conquerors troop portraits and packed troop table (Steam 27464856, davidgao93 fork).</summary>

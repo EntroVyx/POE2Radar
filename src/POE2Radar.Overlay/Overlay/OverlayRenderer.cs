@@ -138,6 +138,7 @@ public sealed partial class OverlayRenderer : IDisposable
             if (ctx.Active && ctx.InGame && ctx.SekhemasPlan is null)
             {
                 DrawRuneforge(rt, ctx);
+                DrawRitualGuide(rt, ctx);              // the suggested next step beside the Ritual window
                 DrawRitualRewards(rt, ctx);            // value chips on the ritual tribute-shop tiles (screen-space)
                 DrawLootTags(rt, ctx);                 // value chips on the game's own loot tags (screen-space)
                 DrawItemHighlights(rt, ctx);
@@ -597,18 +598,21 @@ public sealed partial class OverlayRenderer : IDisposable
     private void DrawRitualRewards(ID2D1RenderTarget rt, RenderContext ctx)
     {
         if (ctx.RitualRewards is not { Count: > 0 } labels) return;
-        const float boxH = 20f;
+        const float line = 20f;
         foreach (var r in labels)
         {
-            var boxW = MathF.Max(44f, 7.5f * (r.Text.Length + 1));
+            var boxH = r.PerTribute == null ? line : 2f * line - 3f;
+            var boxW = MathF.Max(44f, 7.5f * (Math.Max(r.Text.Length, r.PerTribute?.Length ?? 0) + 1));
             var cx = r.X + r.W * 0.5f;
             var top = r.Y + r.H - boxH;            // sit on the tile's bottom edge
             var box = new Vortice.RawRectF(cx - boxW * 0.5f, top, cx + boxW * 0.5f, top + boxH);
             rt.FillRectangle(box, _bPanel!);
             if (r.Highlight) { _bStyle!.Color = ColItemHi; rt.DrawRectangle(box, _bStyle, 2f); }
             _bStyle!.Color = ColorFromU(r.Color);
-            rt.DrawText(r.Text, _tf!, new Rect(box.Left + 3f, top + 1f, box.Right - 2f, top + boxH - 1f),
-                _bStyle, DrawTextOptions.Clip);
+            rt.DrawText(r.Text, _tf!, new Rect(box.Left + 3f, top + 1f, boxW - 4f, line), _bStyle, DrawTextOptions.Clip);
+            if (r.PerTribute == null) continue;
+            _bStyle.Color = ColorFromU(0xFFB5B0A6);
+            rt.DrawText(r.PerTribute, _tf!, new Rect(box.Left + 3f, top + line - 3f, boxW - 4f, line), _bStyle, DrawTextOptions.Clip);
         }
     }
 
@@ -1572,6 +1576,7 @@ public sealed partial class OverlayRenderer : IDisposable
         _tf?.Dispose();
         DisposeTrialText();
         DisposeAtlasRoutes();
+        DisposeRitualGuide();
         _terrain?.Dispose();
         _atlasIcons?.Dispose();
     }

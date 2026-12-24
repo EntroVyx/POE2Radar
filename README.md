@@ -5,6 +5,17 @@
 > - Player hideouts are detected by their real area, and show their reward and its value.
 > - Atlas routes are drawn side by side instead of on top of each other, with a colour, width and icon per
 >   kind of destination (hideout, Citadel, Castle, boss, tower, unique map). `Route width` in the Atlas tab scales them.
+> - Items sold on the Currency Exchange are priced by GGG's published trades of the last 12 hours, everything else by
+>   poe.ninja. A `?` marks prices with few trades, or on which poe.ninja and poe2scout disagree.
+> - Player hideouts stay marked after the game unloads their region, until collected. Arrows to maps behind the
+>   Atlas horizon point the right way.
+> - `Hideout rewards` in the Atlas tab: highlight or hide each reward, with a least amount and value.
+> - Islands of the Uncharted Waters are named and rated, with a route through the best ones.
+> - Ritual: value per 1,000 tribute on every reward, and a suggested next step. It only shows text, it never clicks.
+>
+> Credits (all MIT): island ratings and route from [shanhq96](https://github.com/shanhq96/POE2Radar), the Ritual window
+> and planner from [Polatto](https://github.com/Polatto/POE2Radar), and the idea of remembering hideouts from
+> [usharma5uiuc](https://github.com/usharma5uiuc/POE2Radar).
 
 An external, mostly read-only **map/radar overlay for Path of Exile 2**.
 

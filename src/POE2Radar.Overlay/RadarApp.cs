@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using NumVec2 = System.Numerics.Vector2;
 using POE2Radar.Core;
 using POE2Radar.Core.Game;
+using POE2Radar.Overlay.Atlas;
 using POE2Radar.Overlay.Config;
 using POE2Radar.Overlay.Input;
 using POE2Radar.Overlay.Items;
@@ -18,7 +19,7 @@ namespace POE2Radar.Overlay;
 /// live); the heavier entity/terrain walk runs at ~30 Hz. Projection scale/offset are tweakable live
 /// via hotkeys for calibration.
 /// </summary>
-public sealed class RadarApp : IDisposable
+public sealed partial class RadarApp : IDisposable
 {
     private const int WorldHz = 30;
 
@@ -126,7 +127,7 @@ public sealed class RadarApp : IDisposable
 
     // ── Ritual tribute-shop priced-reward labels: same lock-free published-record idiom. Built on the world
     //    thread (read the 5 reward tiles' item entities + price each), drawn by the render thread on each tile.
-    private sealed record RitualRender(bool Open, IReadOnlyList<RitualLabel> Labels)
+    private sealed record RitualRender(bool Open, IReadOnlyList<RitualLabel> Labels, RitualGuideView? Guide = null)
     {
         public static readonly RitualRender Closed = new(false, Array.Empty<RitualLabel>());
     }
@@ -253,6 +254,7 @@ public sealed class RadarApp : IDisposable
     private DateTime _nextBrowserAt = DateTime.MinValue;
     private float _hpPct = 100f, _manaPct = 100f, _esPct = 100f;
     private string _flaskNote = "";
+    private string _league = "";     // world thread
     private string _charName = "";   // render thread (RadarState.CharName); area code comes from the snapshot
     private nint _charNameFor;   // local-player ptr the cached _charName was read for (re-read only on change)
     private float[]? _cameraMatrix;
@@ -662,7 +664,7 @@ public sealed class RadarApp : IDisposable
         _api = new ApiServer(() => _state, _settings, GetNavSelection, ToggleNavTarget, ClearNavSelection,
                              _hidden, _displayRules, _landmarkStore, CurrentTilePaths, () => _modCatalog.All, PricesJson, AtlasJson, SetAtlasSelection,
                              SetAtlasHighlight, VersionJson, _settings.ApiPort, ExpeditionJson, HandleExpeditionAction,
-                             () => _itemPanels.CurrentValues);
+                             () => _itemPanels.CurrentValues, HideoutRewardsJson, EditHideoutRewards);
         try { _api.Start(); Console.WriteLine($"API on http://localhost:{_settings.ApiPort} (dashboard at /)"); }
         catch (Exception ex) { Console.Error.WriteLine($"API server disabled: {ex.Message}"); }
         Console.WriteLine("Hotkeys: F6=add nearest path target  F7=clear path targets  "
@@ -905,7 +907,11 @@ public sealed class RadarApp : IDisposable
             if (!ReferenceEquals(_ritualRender, RitualRender.Closed)) _ritualRender = RitualRender.Closed;
             return;
         }
+        // The Favours window also gives the costs. War Spoils and Provisions have none.
+        var view = _live.ReadRitual(inGameState, _window.Width, _window.Height);
+        if (view is { Rewards.Count: > 0 }) rewards = view.Rewards.ToList(); else view = null;
         var labels = new List<RitualLabel>(rewards.Count);
+        var names = new List<string>(rewards.Count); var values = new List<double?>(rewards.Count); var unsure = new List<bool>(rewards.Count);
         foreach (var r in rewards)
         {
             // Uniques key off art (each has its own icon; an unID unique's name is hidden); everything else
@@ -913,15 +919,22 @@ public sealed class RadarApp : IDisposable
             var pr = r.Rarity == Poe2Live.Rarity.Unique
                 ? _priceBook.TryByArt(r.Art, r.Name)
                 : (r.Name is { Length: > 0 } nm ? _priceBook.TryByName(nm) : null);
+            var cost = view?.Costs[names.Count] ?? default;
+            names.Add((pr?.Name ?? r.Name ?? "unnamed item") + (r.Stack > 1 ? $" ({r.Stack})" : ""));
+            values.Add(pr?.Exalted * Math.Max(1, r.Stack));
+            unsure.Add(pr?.LowConfidence(cfg.MinQuantity) ?? false);
             if (pr is not { } p) continue;                       // unknown reward → no label
             var total = p.Exalted * Math.Max(1, r.Stack);
             var thin = p.LowConfidence(cfg.MinQuantity);
+            var tribute = view is { Deferring: true } ? cost.FullCost : cost.Cost;
+            var perTribute = tribute > 0 ? $"{total * 1000 / tribute:0.#}/1k" : null;
             var text = _priceBook.Format(total) + (thin ? " ?" : "");
             // Value tier (absolute Exalted): ≥5 ex green, <0.5 ex dim red, else amber (same palette as runeforge).
             var color = thin ? 0xFF9A9488u : total >= 5.0 ? 0xFF66E066u : total < 0.5 ? 0xFFE06666u : 0xFFE6C84Du;
-            labels.Add(new RitualLabel(r.X, r.Y, r.W, r.H, text, ValueTierColor(total, thin, color), total >= cfg.HighlightMinEx && !thin));
+            labels.Add(new RitualLabel(r.X, r.Y, r.W, r.H, text, ValueTierColor(total, thin, color), total >= cfg.HighlightMinEx && !thin, perTribute));
         }
-        _ritualRender = new RitualRender(labels.Count > 0, labels);
+        var guide = view != null && cfg.RitualGuide ? PlanRitual(view, names, values, unsure) : null;
+        _ritualRender = new RitualRender(labels.Count > 0 || guide != null, labels, guide);
     }
 
     /// <summary>Scan the visible UI tree for loot-tag text (world thread, THROTTLED + invisible-subtree
@@ -1371,6 +1384,7 @@ public sealed class RadarApp : IDisposable
             RuneLabels: rr.Open ? rr.Labels : null,
             // Ritual tribute-shop reward prices (screen-space; only when the shop is open).
             RitualRewards: rit.Open ? rit.Labels : null,
+            RitualGuide: rit.Open ? rit.Guide : null,
             // Loot-tag value chips (screen-space; rects re-read live each frame, so no zone-load gate needed —
             // a stale element just fails the rect read and drops out).
             LootTags: _lootTagFrame.Count > 0 ? _lootTagFrame : null,
@@ -1515,7 +1529,7 @@ public sealed class RadarApp : IDisposable
         // Auto-detect the league from game memory (HC vs SC) so prices match the character's actual
         // league when no manual override is set. Cached per area in Poe2Live; SetDetectedLeague no-ops
         // unless it changed (and triggers a re-fetch only while auto-detecting).
-        _priceBook.SetDetectedLeague(_live.LeagueName(areaInstance));
+        _priceBook.SetDetectedLeague(_league = _live.LeagueName(areaInstance));
         var autoRadar = _settings.AutoRadar;
         _landmarks = ActiveLandmarks(_live.Landmarks(areaInstance, _terrain, _settings.ShowRoomLandmarks || autoRadar.Enabled,
             _settings.ShowCommunityLandmarks || autoRadar.Enabled, areaHash), player);
@@ -3230,6 +3244,7 @@ public sealed class RadarApp : IDisposable
         var nodes = _atlas.ReadNodes(inGameState);
         if (nodes.Count == 0)
         {
+            _hideouts.SaveIfDue(DateTime.UtcNow);
             // Empty read: ride over TRANSIENT misses (a node read hiccupping ~1×/sec was the ~0.1s route
             // flicker) so the route doesn't blink out. Treat the atlas as CLOSED only when the panel's visible
             // bit reads closed AND we've had no good read for a short grace — that absorbs both the node-read
@@ -3243,6 +3258,8 @@ public sealed class RadarApp : IDisposable
             return;                                          // (manual START/END grids persist)
         }
         _atlasGoodAt = DateTime.UtcNow;
+        _hideouts.Select(_league, _charName);
+        _hideouts.Update(nodes, _atlasGoodAt);
         // One-time defaults (#6 + #7): seed the built-in "Map Targets" preset (Citadels/bosses/key uniques,
         // matched by exact internal MapId via the maps.json layer and resolved to the live display name so
         // the rules stay editable in the dashboard) + the colour groups. Waits for AllTagsResolved (tag
@@ -3279,6 +3296,7 @@ public sealed class RadarApp : IDisposable
             stateHash.Add(n.Grid);
             stateHash.Add(n.State);
         }
+        var atlasState = stateHash.ToHashCode();
         long viewSig = onCount == 0 ? 0
             : (long)Math.Round(cxSum / onCount) * 73856093L
             ^ (long)Math.Round(cySum / onCount) * 19349663L
@@ -3289,7 +3307,7 @@ public sealed class RadarApp : IDisposable
             ^ ((long)(_settings.AtlasArrowTags?.Count ?? 0) << 28)
             ^ ((long)sel.Count << 36)
             ^ (_settings.AtlasDrawAll ? 1L << 44 : 0L);
-        long sig = viewSig * 2654435761L ^ inputSig ^ stateHash.ToHashCode();
+        long sig = viewSig * 2654435761L ^ inputSig ^ atlasState;
         sig = sig * 1000003L ^ (curGrid?.GetHashCode() ?? 0);                       // re-solve routes as the player moves
         sig = sig * 1000003L ^ (_settings.AtlasAutoRoute ? 1L : 0L) ^ ((long)_settings.AtlasAutoRouteMaxHops << 1);
         sig = sig * 1000003L ^ (long)(_settings.AtlasNavTags?.Count ?? 0);          // re-solve when the nav set changes
@@ -3297,6 +3315,8 @@ public sealed class RadarApp : IDisposable
         sig = sig * 1000003L ^ (_settings.AtlasHideCompleted ? 2L : 0L) ^ (_settings.AtlasHideAccessible ? 4L : 0L)
             ^ (_settings.AtlasShowContentIcons ? 8L : 0L) ^ ((long)(_settings.AtlasGroups?.Count ?? 0) << 4);
         sig = sig * 1000003L ^ _atlas.GraphNodeCount;
+        sig = sig * 1000003L ^ _hideouts.Version ^ (_settings.AtlasRememberHideouts ? 1L << 40 : 0L);
+        sig = sig * 1000003L ^ (_settings.AtlasIslandHints ? _settings.AtlasSeaRouteMaps + 1L : 0L);
         sig = sig * 1000003L ^ _priceBook.LastFetchUtc.Ticks;                        // hideout labels carry a price
         sig = sig * 1000003L ^ System.Threading.Volatile.Read(ref _atlasRulesVersion);
         if (_builtAtlasOnce && _atlas.AllTagsResolved && sig == _lastAtlasSig)
@@ -3343,6 +3363,9 @@ public sealed class RadarApp : IDisposable
         var gridColor = new Dictionary<(int, int), (string? Color, AtlasTargetClass Class)>();
         var markGrids = new List<(int, int)>(128);
         foreach (var n in nodes) gridToPoint[n.Grid] = new AtlasPoint(n.Element, n.X, n.Y);
+        var plane = FitAtlasPlane(nodes, pscale);
+        float viewX = vw / pscale / 2f, viewY = vh / pscale / 2f;
+        var seaRoute = SeaPlan(nodes, atlasState);
         foreach (var n in nodes)
         {
             var selected = sel.Contains(n.Element);
@@ -3360,6 +3383,16 @@ public sealed class RadarApp : IDisposable
             // A finished player hideout has nothing left to collect. One you can enter right now is the most
             // worth seeing, so "hide accessible" does not apply to it.
             if (target == AtlasTargetClass.PlayerHideout && n.Completed) continue;
+            var starred = false;
+            if (target == AtlasTargetClass.PlayerHideout)
+            {
+                var verdict = JudgeReward(n.HideoutReward);
+                if (verdict == RewardVerdict.Hidden && !selected) continue;
+                // A starred reward is always shown, also without a rule for hideouts.
+                if (verdict == RewardVerdict.Starred) starred = isTracked = isNav = isArrow = true;
+            }
+            var island = _settings.AtlasIslandHints && !n.Completed ? SeaIslands.Of(n.MapCode) : null;
+            if (island != null && target < AtlasTargetClass.Island) target = AtlasTargetClass.Island;
             if (_settings.AtlasHideAccessible && n.Accessible && !n.Completed && target != AtlasTargetClass.PlayerHideout) continue;
 
             // #5 on-node content icons: resolve this node's content tags to icon asset basenames. Drawn on
@@ -3377,7 +3410,7 @@ public sealed class RadarApp : IDisposable
             // renderer draws icons only for !Visible nodes), so we reveal content on un-revealed maps. Otherwise
             // only highlighted/nav/arrow maps draw. AtlasDrawAll debug overrides this to draw every node.
             bool foggedIconNode = contentIcons is { Count: > 0 } && !n.Visible;
-            if (!_settings.AtlasDrawAll && !isTracked && !isNav && !isArrow && !foggedIconNode) continue;
+            if (!_settings.AtlasDrawAll && !isTracked && !isNav && !isArrow && !foggedIconNode && island == null) continue;
             var matched = mTrack ?? mNav ?? mArrow;
             var label = matched ?? (isTracked || isNav || isArrow
                 ? (n.Tags is { Count: > 0 } ? n.Tags[0] : (string.IsNullOrEmpty(n.MapName) ? null : n.MapName))
@@ -3389,11 +3422,21 @@ public sealed class RadarApp : IDisposable
             string? color = matched != null && _settings.AtlasHighlightColors.TryGetValue(matched, out var c) ? c
                 : (groupColor != null && !string.IsNullOrEmpty(n.MapName) && groupColor.TryGetValue(n.MapName, out var gc) ? gc : null);
             if (matched != null) color = AtlasTarget.ResolveColor(target, color);
+            if (island != null)
+            {
+                label = SeaIslands.Label(island, n.MapName);
+                color = SeaIslands.Color(island.Worth);
+                for (var i = 0; i < seaRoute.Count; i++)
+                    if (seaRoute[i].Island == n.Grid) label = $"Stop {i + 1} (map {seaRoute[i].Maps}) · {label}";
+            }
+            if (starred) (label, color) = ("★ " + label, StarColor);
             // Route to NAV tiles that aren't already done — independent of the ring/arrow toggles.
             if (isNav && !n.Completed) { trackedGrids.Add(n.Grid); gridColor[n.Grid] = (color, target); }
-            marks.Add(new AtlasMark(n.X, n.Y, isTracked, n.HasContent, n.Visited, n.Unlocked, n.Biome, n.IconType, label, color, isArrow, isNav, n.Element, contentIcons, n.Visible, target));
+            marks.Add(FixDirection(new AtlasMark(n.X, n.Y, isTracked || island != null, n.HasContent, n.Visited, n.Unlocked, n.Biome, n.IconType, label, color, isArrow, isNav, n.Element, contentIcons, n.Visible, target),
+                n.Grid, plane, viewX, viewY));
             markGrids.Add(n.Grid);
         }
+        AddRememberedHideouts(marks, markGrids, gridToPoint.Keys.ToHashSet(), plane, viewX, viewY, hlTrack, hlNav, hlArrow);
 
         // ── Auto-routing (improvement 1): "you are here" + a route to each tracked tile ──────────────
         // Sources = the player's CURRENT atlas node when known, else the accessible-now frontier (every
@@ -3427,6 +3470,14 @@ public sealed class RadarApp : IDisposable
                     if (autoRoutes.Count >= MaxAtlasRoutes) break;                // bound per-frame work
                 }
             }
+        }
+
+        // The way to the best islands: one line per stop, numbered in the islands' labels.
+        foreach (var stop in seaRoute)
+        {
+            var pts = new List<AtlasPoint>(stop.Path.Count);
+            foreach (var gp in stop.Path) if (gridToPoint.TryGetValue(gp, out var ep)) pts.Add(ep);
+            if (pts.Count >= 2) autoRoutes.Add(new AtlasAutoSpec(pts, "#5BE3C8", 0, AtlasTargetClass.Island));
         }
 
         for (var i = 0; i < marks.Count; i++)

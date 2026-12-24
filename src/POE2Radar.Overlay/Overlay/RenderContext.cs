@@ -70,7 +70,7 @@ public readonly record struct RuneLabel(float X, float Y, float W, float H, stri
 /// the renderer draws <see cref="Text"/> (e.g. "12 ex") in <see cref="Color"/> (packed 0xAARRGGBB) on the
 /// tile, with a border when <see cref="Highlight"/>. Built at world rate in RadarApp; the renderer positions
 /// + draws. Drawn whenever the tribute shop is open.</summary>
-public readonly record struct RitualLabel(float X, float Y, float W, float H, string Text, uint Color, bool Highlight);
+public readonly record struct RitualLabel(float X, float Y, float W, float H, string Text, uint Color, bool Highlight, string? PerTribute = null);
 
 /// <summary>A value chip drawn ON the game's own loot-tag UI element. <see cref="X"/>/<see cref="Y"/>/
 /// <see cref="W"/>/<see cref="H"/> are the tag's live SCREEN rect (game-computed via
@@ -243,6 +243,7 @@ public sealed record RenderContext(
     IReadOnlyList<RuneLabel>? RuneLabels = null,
     // Priced ritual tribute-shop reward labels (screen-space; drawn whenever the shop is open).
     IReadOnlyList<RitualLabel>? RitualRewards = null,
+    RitualGuideView? RitualGuide = null,
     // Value chips drawn ON the game's own loot tags (screen-space rects, re-read live each frame). Covers
     // items the game already names; unidentified uniques use the world-projected ItemLabels instead.
     IReadOnlyList<LootTagLabel>? LootTags = null,
