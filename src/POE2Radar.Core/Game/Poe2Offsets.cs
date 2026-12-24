@@ -655,6 +655,15 @@ public static class Poe2
         public const int Current     = 0x35C; // set on the Atlas node showing the player marker
         public const int ContentVec  = 0x388; // Steam 27464856: pairs of 32-bit stat IDs and values
 
+        // Player hideouts carry a dat reference: reward row pointer, then the table it belongs to.
+        // Steam 27615557 (2026-12-23): row 0x400, table 0x408 (Data/Balance/EndgamePlayerHideoutRewards.dat).
+        // The node's WorldArea is the hideout area itself (e.g. "HideoutDivine"), so its code does not identify it.
+        public const int HideoutRewardTable    = 0x408;
+        public const int HideoutRewardTableMin = 0x3A0; // search window used when the field moves
+        public const int HideoutRewardTableMax = 0x4A0;
+        public const int HideoutRewardRowId    = 0x00;  // "CurrencyRerollRarex3"
+        public const int HideoutRewardRowText  = 0x1E;  // "3x Chaos Orb"; not 8-byte aligned
+
         /// <summary>Alternate node-DATA model (GameHelper2): <c>*(*(node+0x10)+0x20)</c> → a struct with
         /// biome <c>+0x2CE</c> / status byte <c>+0x2CF</c> (bit0 accessible, bit1 completed) / mapId at
         /// <c>+0x2A0</c> (ptr→ptr→ptr→UTF-16 "MapXxx"). Validated live 2026-06-08 (biome matches the

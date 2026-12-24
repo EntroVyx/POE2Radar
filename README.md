@@ -1,5 +1,11 @@
 # POE2Radar
 
+> **Fork notes** (on top of [Sikaka/POE2Radar](https://github.com/Sikaka/POE2Radar) v0.21.0):
+> - Atlas routes work again after the 2026-12-23 game patch.
+> - Player hideouts are detected by their real area, and show their reward and its value.
+> - Atlas routes are drawn side by side instead of on top of each other, with a colour, width and icon per
+>   kind of destination (hideout, Citadel, Castle, boss, tower, unique map). `Route width` in the Atlas tab scales them.
+
 An external, mostly read-only **map/radar overlay for Path of Exile 2**.
 
 It attaches to the PoE2 client, reads game state directly out of process memory (no injection, no

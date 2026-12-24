@@ -69,7 +69,7 @@ public sealed class RadarApp : IDisposable
     // smooth pan) PLUS the world-walk's baked position as a fallback when that read is rejected (stale/freed
     // element scrolled off-screen, or garbage) — without the fallback those bad reads streaked lines.
     private readonly record struct AtlasPoint(nint El, float Bx, float By);
-    private sealed record AtlasAutoSpec(IReadOnlyList<AtlasPoint> Points, string? Color, int Hops);
+    private sealed record AtlasAutoSpec(IReadOnlyList<AtlasPoint> Points, string? Color, int Hops, AtlasTargetClass Class);
     private sealed record AtlasRender(bool Open, IReadOnlyList<AtlasMark> Marks, AtlasPoint? Start, AtlasPoint? End, IReadOnlyList<AtlasPoint>? Route, AtlasPoint? Current, IReadOnlyList<AtlasAutoSpec> AutoRoutes)
     {
         public static readonly AtlasRender Closed = new(false, Array.Empty<AtlasMark>(), null, null, null, null, Array.Empty<AtlasAutoSpec>());
@@ -1258,7 +1258,7 @@ public sealed class RadarApp : IDisposable
                     {
                         var pl = new List<NumVec2>(spec.Points.Count);
                         foreach (var p in spec.Points) pl.Add(Pt(p));
-                        if (pl.Count >= 2) atlasAutoRoutes.Add(new AtlasRouteInfo(pl, spec.Color, spec.Hops));
+                        if (pl.Count >= 2) atlasAutoRoutes.Add(new AtlasRouteInfo(pl, spec.Color, spec.Hops, spec.Class));
                     }
                 }
             }
@@ -1364,6 +1364,7 @@ public sealed class RadarApp : IDisposable
             AtlasContentIcons: _settings.AtlasShowContentIcons,
             AtlasContentIconSize: _settings.AtlasContentIconSize,
             AtlasRouteArrowSpacing: _settings.AtlasRouteArrowSpacing,
+            AtlasRouteWidth: _settings.AtlasRouteWidth,
             AtlasDrawAll: _settings.AtlasDrawAll,
             // Rune-crafting reward prices (screen-space; only when the panel is open).
             RuneLabels: rr.Open ? rr.Labels : null,
@@ -3064,6 +3065,10 @@ public sealed class RadarApp : IDisposable
                     (string.IsNullOrEmpty(n.MapType) || n.MapType == "normal" ? Enumerable.Empty<string>() : new[] { n.MapType })
                     .Concat(n.MapDataTags ?? Array.Empty<string>()))
                 .GroupBy(t => t).OrderByDescending(g => g.Count()).Select(g => new { tag = g.Key, count = g.Count() }),
+            // Player hideout rewards on this Atlas, by item. An item name works as a rule of its own.
+            allRewards = nodes.Where(n => !string.IsNullOrEmpty(n.HideoutReward))
+                .GroupBy(n => AtlasTarget.ParseReward(n.HideoutReward!).Name)
+                .Select(g => new { tag = g.Key, count = g.Count(), desc = string.Join(", ", g.Select(n => HideoutRewardLabel(n.HideoutReward!)).Distinct()) }),
             // The currently active rules (persisted): tracked tags (rings) + arrow tags (off-screen
             // direction). Match against BOTH content tags and map names.
             highlightTags = _settings.AtlasHighlightTags,
@@ -3100,7 +3105,7 @@ public sealed class RadarApp : IDisposable
                     unlocked = n.Unlocked, visited = n.Visited, visible = n.Visible,
                     accessible = n.Accessible, completed = n.Completed, kind = n.Kind,
                     x = (int)n.X, y = (int)n.Y, map = n.MapName, code = n.MapCode,
-                    gridX = n.GridX, gridY = n.GridY, tags = n.Tags,
+                    gridX = n.GridX, gridY = n.GridY, tags = n.Tags, reward = n.HideoutReward,
                 }),
         };
     }
@@ -3163,7 +3168,7 @@ public sealed class RadarApp : IDisposable
         {
             foreach (var tags in new[] { _settings.AtlasHighlightTags ??= new(), _settings.AtlasNavTags ??= new(), _settings.AtlasArrowTags ??= new() })
                 if (!tags.Contains(Poe2Atlas.PlayerHideoutKind, StringComparer.OrdinalIgnoreCase)) tags.Add(Poe2Atlas.PlayerHideoutKind);
-            _settings.AtlasHighlightColors.TryAdd(Poe2Atlas.PlayerHideoutKind, "#ffd24d");
+            _settings.AtlasHighlightColors.TryAdd(Poe2Atlas.PlayerHideoutKind, AtlasTarget.Color(AtlasTargetClass.PlayerHideout)!);
             _settings.AtlasPlayerHideoutsSeeded = true;
             changed = true;
         }
@@ -3291,6 +3296,7 @@ public sealed class RadarApp : IDisposable
         sig = sig * 1000003L ^ (_settings.AtlasHideCompleted ? 2L : 0L) ^ (_settings.AtlasHideAccessible ? 4L : 0L)
             ^ (_settings.AtlasShowContentIcons ? 8L : 0L) ^ ((long)(_settings.AtlasGroups?.Count ?? 0) << 4);
         sig = sig * 1000003L ^ _atlas.GraphNodeCount;
+        sig = sig * 1000003L ^ _priceBook.LastFetchUtc.Ticks;                        // hideout labels carry a price
         sig = sig * 1000003L ^ System.Threading.Volatile.Read(ref _atlasRulesVersion);
         if (_builtAtlasOnce && _atlas.AllTagsResolved && sig == _lastAtlasSig)
             return;   // view + inputs unchanged → marks/route stay frozen (off-screen arrows don't jitter)
@@ -3309,6 +3315,7 @@ public sealed class RadarApp : IDisposable
             if (!string.IsNullOrEmpty(nd.MapCode) && set.Contains(nd.MapCode)) return nd.MapCode;
             if (!string.IsNullOrEmpty(nd.MapName) && set.Contains(nd.MapName)) return nd.MapName;
             if (nd.Tags is { Count: > 0 }) foreach (var t in nd.Tags) if (set.Contains(t)) return t;
+            if (!string.IsNullOrEmpty(nd.HideoutReward) && AtlasTarget.ParseReward(nd.HideoutReward).Name is var reward && set.Contains(reward)) return reward;
             if (!string.IsNullOrEmpty(nd.Kind) && nd.Kind != "Normal" && set.Contains(nd.Kind)) return nd.Kind;
             // maps.json classification (#7): type (e.g. "unique") + cross-cutting tags (lineage/arbiter),
             // so one-click "route to all uniques / lineage / arbiter" works without listing each map.
@@ -3332,7 +3339,8 @@ public sealed class RadarApp : IDisposable
         // route point's live relPos per frame), the tracked tiles to route to, and each tile's ring colour.
         var gridToPoint = new Dictionary<(int, int), AtlasPoint>(nodes.Count);
         var trackedGrids = new List<(int, int)>();
-        var gridColor = new Dictionary<(int, int), string?>();
+        var gridColor = new Dictionary<(int, int), (string? Color, AtlasTargetClass Class)>();
+        var markGrids = new List<(int, int)>(128);
         foreach (var n in nodes) gridToPoint[n.Grid] = new AtlasPoint(n.Element, n.X, n.Y);
         foreach (var n in nodes)
         {
@@ -3347,7 +3355,9 @@ public sealed class RadarApp : IDisposable
             // #3 declutter: hide done maps (and optionally accessible-now ones). F10 route endpoints are
             // drawn separately (BuildAtlasRoute), so they survive. Completed maps are already nav-excluded.
             if (_settings.AtlasHideCompleted && n.Completed) continue;
-            if (_settings.AtlasHideAccessible && n.Accessible && !n.Completed) continue;
+            // A player hideout you can enter right now is the one worth seeing, so it is never hidden here.
+            var target = AtlasTarget.Classify(n.Kind, n.Tags, n.MapType);
+            if (_settings.AtlasHideAccessible && n.Accessible && !n.Completed && target != AtlasTargetClass.PlayerHideout) continue;
 
             // #5 on-node content icons: resolve this node's content tags to icon asset basenames. Drawn on
             // tracked nodes and, crucially, on FOGGED nodes the game hides icons on (surfacing what's hidden).
@@ -3369,11 +3379,17 @@ public sealed class RadarApp : IDisposable
             var label = matched ?? (isTracked || isNav || isArrow
                 ? (n.Tags is { Count: > 0 } ? n.Tags[0] : (string.IsNullOrEmpty(n.MapName) ? null : n.MapName))
                 : null);   // icon-only fogged marks carry no label (icons alone)
+            if (label != null && !string.IsNullOrEmpty(n.HideoutReward)) label = HideoutRewardLabel(n.HideoutReward);
+            // The icon already says what these are; the name tells them apart.
+            else if (matched != null && n.MapName.Length > 0 &&
+                     (target is AtlasTargetClass.Citadel or AtlasTargetClass.Castle or AtlasTargetClass.Unique)) label = n.MapName;
             string? color = matched != null && _settings.AtlasHighlightColors.TryGetValue(matched, out var c) ? c
                 : (groupColor != null && !string.IsNullOrEmpty(n.MapName) && groupColor.TryGetValue(n.MapName, out var gc) ? gc : null);
+            if (matched != null) color = AtlasTarget.ResolveColor(target, color);
             // Route to NAV tiles that aren't already done — independent of the ring/arrow toggles.
-            if (isNav && !n.Completed) { trackedGrids.Add(n.Grid); gridColor[n.Grid] = color; }
-            marks.Add(new AtlasMark(n.X, n.Y, isTracked, n.HasContent, n.Visited, n.Unlocked, n.Biome, n.IconType, label, color, isArrow, isNav, n.Element, contentIcons, n.Visible));
+            if (isNav && !n.Completed) { trackedGrids.Add(n.Grid); gridColor[n.Grid] = (color, target); }
+            marks.Add(new AtlasMark(n.X, n.Y, isTracked, n.HasContent, n.Visited, n.Unlocked, n.Biome, n.IconType, label, color, isArrow, isNav, n.Element, contentIcons, n.Visible, target));
+            markGrids.Add(n.Grid);
         }
 
         // ── Auto-routing (improvement 1): "you are here" + a route to each tracked tile ──────────────
@@ -3381,6 +3397,7 @@ public sealed class RadarApp : IDisposable
         // map you can run right now). One multi-source BFS gives the fewest-hops route to each tracked tile.
         AtlasPoint? currentPt = (curGrid is { } cg && gridToPoint.TryGetValue(cg, out var ce)) ? ce : null;
         var autoRoutes = new List<AtlasAutoSpec>();
+        var hopsByGrid = new Dictionary<(int, int), int>();
         if (_settings.AtlasAutoRoute && trackedGrids.Count > 0)
         {
             // Sources = the ACCESSIBLE-NOW frontier (every map you can run right now) — fixed regardless of
@@ -3392,7 +3409,8 @@ public sealed class RadarApp : IDisposable
             if (sources.Count == 0 && curGrid is { } c0 && _atlas.GraphHas(c0)) sources.Add(c0);
             if (sources.Count > 0)
             {
-                foreach (var kv in _atlas.RoutesFromSources(sources, trackedGrids).OrderBy(r => r.Value.Count))
+                foreach (var kv in _atlas.RoutesFromSources(sources, trackedGrids)
+                    .OrderByDescending(r => gridColor[r.Key].Class).ThenBy(r => r.Value.Count))
                 {
                     int hops = kv.Value.Count - 1;
                     if (hops <= 0) continue;                                       // already on the tile
@@ -3400,15 +3418,29 @@ public sealed class RadarApp : IDisposable
                     var pts = new List<AtlasPoint>(kv.Value.Count);
                     foreach (var gp in kv.Value) if (gridToPoint.TryGetValue(gp, out var ep)) pts.Add(ep);
                     if (pts.Count < 2) continue;
-                    gridColor.TryGetValue(kv.Key, out var col);
-                    autoRoutes.Add(new AtlasAutoSpec(pts, col, hops));
-                    if (autoRoutes.Count >= 30) break;                            // keep the view readable
+                    var (col, target) = gridColor[kv.Key];
+                    autoRoutes.Add(new AtlasAutoSpec(pts, col, hops, target));
+                    hopsByGrid[kv.Key] = hops;
+                    if (autoRoutes.Count >= 80) break;                            // bound per-frame work
                 }
             }
         }
 
+        for (var i = 0; i < marks.Count; i++)
+            if (hopsByGrid.TryGetValue(markGrids[i], out var hops)) marks[i] = marks[i] with { Hops = hops };
+        marks = marks.OrderBy(m => m.Class).ToList();   // the most important markers draw last, on top
+
         var (start, end, route) = BuildAtlasRoute(nodes, startGrid, goalGrid);
         _atlasRender = new AtlasRender(true, marks, start, end, route, currentPt, autoRoutes);   // publish atomically
+    }
+
+    /// <summary>A hideout reward with its current market value: "3x Chaos Orb · 36.5 ex". Rewards without
+    /// a known price (e.g. a random unique belt) keep only their text.</summary>
+    private string HideoutRewardLabel(string reward)
+    {
+        var (count, name) = AtlasTarget.ParseReward(reward);
+        return _priceBook.IsLoaded && _priceBook.TryByName(name) is { } price
+            ? $"{reward} · {_priceBook.Format(price.Exalted * count)}" : reward;
     }
 
     /// <summary>Resolve the F10 START/END grid coords to canvas-space (relPos) points for the markers, and —

@@ -148,6 +148,8 @@ public sealed class RadarSettings
     // Route chevron spacing (#4): gap between the directional arrowheads drawn along a route, as a multiple
     // of the chevron size (higher = more spread out). Mirrors the GameHelper2 Atlas plugin's RouteArrowSpacing.
     public float AtlasRouteArrowSpacing { get; set; } = 8f;
+    // Multiplier over the route widths, which already grow with the destination's importance and the window height.
+    public float AtlasRouteWidth { get; set; } = 1f;
     // Map colour groups (#7): named sets of map display names → one ring/label colour, so a whole category
     // (Citadels, Halls, Uniques, Expedition) recolours together. Seeded with sensible defaults once
     // (AtlasGroupsSeeded). A node in a group draws in the group colour when it has no per-rule colour.

@@ -180,63 +180,8 @@ public sealed partial class OverlayRenderer : IDisposable
         var green = new Color4(0.43f, 0.91f, 0.53f, 1f);
         var gold = new Color4(0.878f, 0.702f, 0.255f, 1f);
 
-        // ── Auto-routes (improvement 1): one polyline per tracked tile, in its rule colour, with a hop chip
-        // at the target + directional chevrons (#4). Drawn UNDER the manual F10 route + the marks. ──
-        if (hasAuto)
-        {
-            // #4 per-edge interleaving: routes from the accessible frontier share their first segments
-            // constantly, so a shared edge gets each route's chevrons at a distinct phase slot — overlapping
-            // colours stay visible instead of the last-drawn one overpainting. Keyed by canvas-space coords.
-            var edgeRoutes = new Dictionary<(long, long, long, long), List<int>>();
-            for (var ri = 0; ri < autos!.Count; ri++)
-            {
-                if (autos[ri].Points is not { Count: >= 2 } rp) continue;
-                for (var i = 1; i < rp.Count; i++)
-                {
-                    var k = AtlasEdgeKey(rp[i - 1], rp[i]);
-                    if (!edgeRoutes.TryGetValue(k, out var l)) edgeRoutes[k] = l = new List<int>();
-                    l.Add(ri);
-                }
-            }
-            float spacingMul = MathF.Max(1.5f, ctx.AtlasRouteArrowSpacing);
-            const float chevron = 7f;
-            float spacing = chevron * spacingMul;
-            for (var ri = 0; ri < autos.Count; ri++)
-            {
-                var ar = autos[ri];
-                if (ar.Points is not { Count: >= 2 } rp) continue;
-                // Softer + thinner than the manual F10 route: auto-routes are ambient guides to every tracked
-                // tile, so they shouldn't dominate the screen as a thick web. Lower alpha + lighter underlay.
-                var col = string.IsNullOrEmpty(ar.Color) ? new Color4(0.235f, 0.86f, 1f, 0.65f) : ParseColor(ar.Color, 0.65f);
-                var pts = new NumVec2[rp.Count];
-                for (var i = 0; i < rp.Count; i++) pts[i] = Proj(rp[i]);
-                for (var i = 1; i < pts.Length; i++)
-                {
-                    var a = pts[i - 1]; var b = pts[i];
-                    if (!On(a, 64f) && !On(b, 64f)) continue;   // fully off-screen segment → skip (relPos is noise)
-                    _bStyle!.Color = new Color4(0f, 0f, 0f, 0.4f); rt.DrawLine(a, b, _bStyle, 3f);
-                    _bStyle.Color = col; rt.DrawLine(a, b, _bStyle, 1.75f);
-                    if (!On(a, 0f) || !On(b, 0f)) continue;     // chevron direction only trustworthy fully on-screen
-                    var key = AtlasEdgeKey(rp[i - 1], rp[i]);
-                    float phase = 0.5f;
-                    if (edgeRoutes.TryGetValue(key, out var sh) && sh.Count > 0)
-                    {
-                        var local = sh.IndexOf(ri); if (local < 0) local = 0;
-                        phase = (local + 0.5f) / sh.Count;
-                    }
-                    var carry = spacing * phase;   // reset per segment so the phase is honoured on every edge
-                    DrawAtlasChevrons(rt, a, b, col, chevron, spacing, ref carry);
-                }
-                // Hop-count chip at the target end (only when the target is on-screen).
-                var tgt = pts[^1];
-                if (On(tgt, 0f))
-                {
-                    string ht = ar.Hops.ToString();
-                    rt.FillRectangle(new Vortice.RawRectF(tgt.X - 11f, tgt.Y - 26f, tgt.X + 11f, tgt.Y - 10f), _bPanel!);
-                    rt.DrawText(ht, _tf!, new Rect(tgt.X - 9f, tgt.Y - 26f, tgt.X + 11f, tgt.Y - 10f), _bText!, DrawTextOptions.Clip);
-                }
-            }
-        }
+        // Automatic routes are drawn under the manual F10 route and the markers.
+        if (hasAuto) DrawAtlasAutoRoutes(rt, ctx, autos!, Proj, On);
 
         if (route is { Count: >= 2 })
         {
@@ -293,6 +238,8 @@ public sealed partial class OverlayRenderer : IDisposable
               h3 = ctx.AtlasShearY, h4 = ctx.AtlasScaleY, h5 = ctx.AtlasOffY,
               h6 = ctx.AtlasPersX, h7 = ctx.AtlasPersY;
         float ccx = W * 0.5f, ccy = H * 0.5f;
+        var ui = AtlasUiScale(ctx);
+        EnsureAtlasText(ui);
         foreach (var n in marks)
         {
             var w = h6 * n.X + h7 * n.Y + 1f;
@@ -305,12 +252,15 @@ public sealed partial class OverlayRenderer : IDisposable
             // OFF-SCREEN: if this map has the arrow rule, draw an edge arrow pointing toward it; else skip.
             if (!onScreen)
             {
-                if (n.Arrow) DrawAtlasArrow(rt, sx, sy, ccx, ccy, W, H, col, n.Label);
+                if (n.Arrow) DrawAtlasArrow(rt, sx, sy, ccx, ccy, W, H, col, n.Label, n.Hops, n.Class == AtlasTargetClass.PlayerHideout, ui);
                 continue;
             }
 
             var c = new NumVec2(sx, sy);
-            if (n.Selected || n.Arrow || n.Nav)
+            var tracked = n.Selected || n.Arrow || n.Nav;
+            var icon = tracked ? AtlasIcon(n.Class) : null;
+            if (icon != null) DrawAtlasTarget(rt, c, n.Class, icon, col, ui);
+            else if (tracked)
             {
                 // ONE clean ring in the rule colour (Citadel gold / Boss red / …) + a small filled centre.
                 // Biome (when enabled) is conveyed by the CENTRE-DOT colour rather than a second full ring,
@@ -345,7 +295,7 @@ public sealed partial class OverlayRenderer : IDisposable
             // co-exist on a fogged tracked node. ring radius below mirrors the ring drawn above.
             if (ctx.AtlasContentIcons && !n.Visible && n.ContentIcons is { Count: > 0 } && _atlasIcons != null)
             {
-                float ringR = (n.Selected || n.Arrow) ? 12f : (n.Nav ? 9f : (ctx.AtlasDrawAll ? 11f : 0f));
+                float ringR = icon != null ? AtlasMarkerRadius(n.Class, ui) : (n.Selected || n.Arrow) ? 12f : (n.Nav ? 9f : (ctx.AtlasDrawAll ? 11f : 0f));
                 DrawAtlasContentIcons(rt, n.ContentIcons, sx, sy - ringR, ctx.AtlasContentIconSize);
             }
 
@@ -355,10 +305,7 @@ public sealed partial class OverlayRenderer : IDisposable
                 // Backing chip behind the label (improvement 2) so map names stay readable over the busy
                 // atlas art. Width is estimated from the label length (Direct2D layout measuring is heavier
                 // than it's worth here); the chip sits just right of the ring.
-                float lx = sx + 24f, ly = sy - 9f;
-                float lw = label.Length * 7.0f + 8f;
-                rt.FillRectangle(new Vortice.RawRectF(lx - 4f, ly - 1f, lx + lw, ly + 17f), _bPanel!);
-                rt.DrawText(label, _tf!, new Rect(lx, ly, lx + lw + 40f, ly + 18f), _bText!, DrawTextOptions.Clip);
+                DrawAtlasLabel(rt, sx + 24f * ui, sy - 9.5f * ui, label, n.Hops, col, n.Class == AtlasTargetClass.PlayerHideout, ui);
             }
         }
     }
@@ -450,34 +397,33 @@ public sealed partial class OverlayRenderer : IDisposable
     /// <summary>Draw an edge arrow pointing from screen-centre toward an OFF-SCREEN atlas map (sx,sy), so
     /// you can pan toward high-value maps you can't zoom out far enough to see. Clamped to a screen-edge
     /// inset, coloured by the rule, labelled with the map/content.</summary>
-    private void DrawAtlasArrow(ID2D1RenderTarget rt, float sx, float sy, float cx, float cy, float W, float H, Color4 col, string? label)
+    private void DrawAtlasArrow(ID2D1RenderTarget rt, float sx, float sy, float cx, float cy, float W, float H, Color4 col, string? label, int hops, bool strong, float ui)
     {
         float dx = sx - cx, dy = sy - cy;
         float len = MathF.Sqrt(dx * dx + dy * dy); if (len < 1f) return;
         float ux = dx / len, uy = dy / len;
-        const float margin = 46f;
+        float margin = 46f * ui, size = (strong ? 1.4f : 1f) * ui;
         float tX = MathF.Abs(ux) > 1e-4f ? (W * 0.5f - margin) / MathF.Abs(ux) : 1e9f;
         float tY = MathF.Abs(uy) > 1e-4f ? (H * 0.5f - margin) / MathF.Abs(uy) : 1e9f;
         float t = MathF.Min(tX, tY);
         float ex = cx + ux * t, ey = cy + uy * t;     // point on the inset screen edge
         float px = -uy, py = ux;                       // perpendicular
-        var tip = new NumVec2(ex + ux * 11f, ey + uy * 11f);
-        var bl = new NumVec2(ex - ux * 9f + px * 10f, ey - uy * 9f + py * 10f);
-        var br = new NumVec2(ex - ux * 9f - px * 10f, ey - uy * 9f - py * 10f);
+        var tip = new NumVec2(ex + ux * 11f * size, ey + uy * 11f * size);
+        var bl = new NumVec2(ex + (-ux * 9f + px * 10f) * size, ey + (-uy * 9f + py * 10f) * size);
+        var br = new NumVec2(ex + (-ux * 9f - px * 10f) * size, ey + (-uy * 9f - py * 10f) * size);
         _bStyle!.Color = col;
-        rt.DrawLine(tip, bl, _bStyle, 4f);
-        rt.DrawLine(tip, br, _bStyle, 4f);
-        rt.DrawLine(bl, br, _bStyle, 4f);              // close the arrowhead triangle
+        rt.DrawLine(tip, bl, _bStyle, 4f * ui);
+        rt.DrawLine(tip, br, _bStyle, 4f * ui);
+        rt.DrawLine(bl, br, _bStyle, 4f * ui);              // close the arrowhead triangle
         if (label != null)
         {
             // Pull the label fully on-screen (inset from the arrow toward centre) and back it with a chip so
             // it stays readable over the map art and doesn't clip off the edge like the bare text did.
-            float lw = label.Length * 7.0f + 8f;
-            float lx = ex - ux * 30f - lw * 0.5f, ly = ey - uy * 22f - 9f;
-            lx = Math.Clamp(lx, 2f, W - lw - 2f);
-            ly = Math.Clamp(ly, 2f, H - 20f);
-            rt.FillRectangle(new Vortice.RawRectF(lx - 3f, ly - 1f, lx + lw, ly + 17f), _bPanel!);
-            rt.DrawText(label, _tf!, new Rect(lx, ly, lx + lw + 40f, ly + 18f), _bText!, DrawTextOptions.Clip);
+            float lw = AtlasLabelWidth(label, hops, ui);
+            float lx = ex - ux * (30f * ui + lw * 0.5f) - lw * 0.5f, ly = ey - uy * 30f * ui - 9.5f * ui;
+            lx = Math.Clamp(lx, 2f, MathF.Max(2f, W - lw - 2f));
+            ly = Math.Clamp(ly, 2f, H - 21f * ui);
+            DrawAtlasLabel(rt, lx, ly, label, hops, col, strong, ui);
         }
     }
 
@@ -1625,6 +1571,7 @@ public sealed partial class OverlayRenderer : IDisposable
         _geoCache.Clear();
         _tf?.Dispose();
         DisposeTrialText();
+        DisposeAtlasRoutes();
         _terrain?.Dispose();
         _atlasIcons?.Dispose();
     }

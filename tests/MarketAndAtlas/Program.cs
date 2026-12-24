@@ -41,6 +41,21 @@ Check(!Poe2Atlas.IsUsableRecruitmentOutpost(Poe2Atlas.RecruitmentOutpostCode, fa
 Check(!Poe2Atlas.IsUsableRecruitmentOutpost(Poe2Atlas.RecruitmentOutpostCode, true, true), "Consumed outpost");
 Check(Poe2Atlas.Classify("PlayerAtlasHideout") == Poe2Atlas.PlayerHideoutKind, "Player hideout");
 Check(Poe2Atlas.Classify("PlayerAtlasHideoutInert") == "Normal", "Inert hideout excluded");
+Check(AtlasTarget.Classify(Poe2Atlas.PlayerHideoutKind, ["Deadly Map Boss"], "") == AtlasTargetClass.PlayerHideout, "Hideout outranks content");
+Check(AtlasTarget.Classify("Citadel", ["Deadly Map Boss"], "") == AtlasTargetClass.Citadel, "Citadel outranks its boss badge");
+Check(AtlasTarget.Classify("Normal", ["Deadly Map Boss"], "") == AtlasTargetClass.Boss, "Boss from badge");
+Check(AtlasTarget.Classify("Normal", ["Precursor Tower"], "") == AtlasTargetClass.Tower, "Tower from content");
+Check(AtlasTarget.Classify("Normal", [], "unique") == AtlasTargetClass.Unique, "Unique from map type");
+Check(AtlasTarget.Classify("Normal", ["Breach"], "normal") == AtlasTargetClass.Other, "Ordinary content");
+Check(Poe2Atlas.IsHideoutArea("HideoutDivine") && Poe2Atlas.IsHideoutArea("PlayerAtlasHideout"), "Hideout areas");
+Check(!Poe2Atlas.IsHideoutArea("MapCabaret") && !Poe2Atlas.IsHideoutArea("MapHideoutCanal_Claimable") && !Poe2Atlas.IsHideoutArea(""), "Maps with a leftover reward are not hideouts");
+Check(AtlasTarget.ResolveColor(AtlasTargetClass.PlayerHideout, "#ffd24d") == "#ff4fb8", "Old stock colour is replaced");
+Check(AtlasTarget.ResolveColor(AtlasTargetClass.Tower, "#123456") == "#123456", "User colour is kept");
+Check(AtlasTarget.ResolveColor(AtlasTargetClass.Other, "#3ca0ff") == "#3ca0ff", "Ordinary content keeps its rule colour");
+Check(AtlasTarget.ParseReward("3x Chaos Orb") == (3, "Chaos Orb"), "Stacked reward");
+Check(AtlasTarget.ParseReward("20x Exalted Orb") == (20, "Exalted Orb"), "Two-digit stack");
+Check(AtlasTarget.ParseReward("Mageblood") == (1, "Mageblood"), "Single reward");
+Check(AtlasTarget.ParseReward("0x Broken") == (1, "0x Broken"), "Invalid stack stays text");
 var modResolver = MonsterModResolver.Shared;
 var modEntries = modResolver.BuildCatalog(["MonsterManaSiphonAura1", "MonsterNewPatchMod2"]);
 Check(modEntries.Any(m => m.Id == "MonsterManaSiphonAura1" && m.Label == "Mana Siphoner" && m.Seen),

@@ -51,13 +51,13 @@ public readonly record struct ItemLabel(Vector3 World, string Name, string Value
 /// "AtlasIconContentBreach") drawn in a row above the node (#5); null/empty = no icons. <see cref="Visible"/>
 /// is the node's live in-game visibility — icons are suppressed on visible nodes (the game draws its own
 /// there) and shown on fogged/off-screen ones.</summary>
-public readonly record struct AtlasMark(float X, float Y, bool Selected, bool HasContent, bool Visited, bool Unlocked, int Biome, int IconType, string? Label = null, string? Color = null, bool Arrow = false, bool Nav = false, nint Element = 0, IReadOnlyList<string>? ContentIcons = null, bool Visible = false);
+public readonly record struct AtlasMark(float X, float Y, bool Selected, bool HasContent, bool Visited, bool Unlocked, int Biome, int IconType, string? Label = null, string? Color = null, bool Arrow = false, bool Nav = false, nint Element = 0, IReadOnlyList<string>? ContentIcons = null, bool Visible = false, AtlasTargetClass Class = AtlasTargetClass.Other, int Hops = 0);
 
 /// <summary>One auto-route polyline from the player's current atlas node (or the accessible frontier) to a
 /// tracked target tile. <see cref="Points"/> are canvas-space node centers (relPos), projected with the
 /// same atlas transform as the marks; <see cref="Color"/> is the target rule's ring colour ("#RRGGBB" or
 /// null → default); <see cref="Hops"/> is the number of map steps (drawn as a chip at the target).</summary>
-public readonly record struct AtlasRouteInfo(IReadOnlyList<NumVec2> Points, string? Color, int Hops);
+public readonly record struct AtlasRouteInfo(IReadOnlyList<NumVec2> Points, string? Color, int Hops, AtlasTargetClass Class = AtlasTargetClass.Other);
 
 /// <summary>One priced reward row in the "Runeshape Combinations" panel. <see cref="X"/>/<see cref="Y"/>/
 /// <see cref="W"/>/<see cref="H"/> are the reward row's SCREEN rect (already scaled, from Poe2Runeforge);
@@ -235,6 +235,7 @@ public sealed record RenderContext(
     float AtlasContentIconSize = 26f,
     // Route chevron spacing (#4): gap between directional arrowheads along a route, ×chevron size.
     float AtlasRouteArrowSpacing = 8f,
+    float AtlasRouteWidth = 1f,   // multiplier over the per-class route widths
     // DEBUG: draw every node's coverage ring (mirrors RadarSettings.AtlasDrawAll). When false, only
     // tracked/nav/arrow nodes get a ring; untracked fogged nodes draw their content icons alone.
     bool AtlasDrawAll = false,

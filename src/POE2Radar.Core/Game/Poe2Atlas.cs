@@ -131,7 +131,7 @@ public sealed class Poe2Atlas
         float X, float Y, float W, float H, float Scale, bool Visible, int IconType,
         int GridX, int GridY, string MapName, string MapCode, IReadOnlyList<string> Tags,
         bool Accessible, bool Completed, string Kind,
-        string MapType, string MapGroup, IReadOnlyList<string> MapDataTags)
+        string MapType, string MapGroup, IReadOnlyList<string> MapDataTags, string? HideoutReward = null)
     {
         /// <summary>The node's atlas grid coordinate (<see cref="Poe2Offsets.AtlasNode.GridPos"/>) — the
         /// key into the connection graph for routing (unique per node; stable while the atlas is open).</summary>
@@ -148,8 +148,11 @@ public sealed class Poe2Atlas
     private nint _nodeCanvas;    // cached parent container holding the node elements
     private int _nodeRetry;      // throttle re-detection when not located
     private int _hiddenTicks;    // counts ticks the cached canvas read as hidden (self-heal a stale cache)
-    // Map names and content tags are cached per element and resolved in batches.
-    private readonly Dictionary<nint, (string code, string map, string[] content, AtlasMapData.MapMeta meta)> _tagCache = new();
+    // Map names and content tags are cached per element and resolved in batches. The game can reuse an
+    // element for another node, so an entry is only valid for the grid position it was read at.
+    private readonly Dictionary<nint, ((int, int) grid, string code, string map, string[] content, AtlasMapData.MapMeta meta, string? reward)> _tagCache = new();
+    private nint _hideoutTable;      // validated EndgamePlayerHideoutRewards table
+    private int _hideoutTableOff = Poe2.AtlasNode.HideoutRewardTable;
     private static readonly string[] NoTags = Array.Empty<string>();
 
     // Atlas adjacency is cached until the canvas's edge vector changes bounds.
@@ -274,16 +277,24 @@ public sealed class Poe2Atlas
             var completed = state == 3;
             // Resolved (cached): map names and rolled content tags.
             // Budget-limited per call so the first read doesn't hitch the tick; fills in over a few calls.
-            if (!_tagCache.TryGetValue(el, out var resolved))
+            if (!_tagCache.TryGetValue(el, out var resolved) || resolved.grid != (gridX, gridY))
             {
-                if (resolveBudget > 0) { resolved = ResolveTags(el); _tagCache[el] = resolved; resolveBudget--; }
-                else { resolved = ("", "", NoTags, default); allCached = false; } // budget spent — retried next call (not cached)
+                if (resolveBudget > 0)
+                {
+                    var tags = ResolveTags(el);
+                    resolved = ((gridX, gridY), tags.code, tags.map, tags.content, tags.meta,
+                        IsHideoutArea(tags.code) ? ReadHideoutReward(el) : null);
+                    _tagCache[el] = resolved;
+                    resolveBudget--;
+                }
+                else { resolved = ((gridX, gridY), "", "", NoTags, default, null); allCached = false; } // budget spent — retried next call (not cached)
             }
-            var kind = IsUsableRecruitmentOutpost(resolved.code, accessible, completed)
+            var kind = resolved.reward != null ? PlayerHideoutKind
+                : IsUsableRecruitmentOutpost(resolved.code, accessible, completed)
                 ? UsableOutpostKind : Classify(resolved.code);
             var meta = resolved.meta;             // offline maps.json classification (type/group/tags); default when unmapped
             outNodes.Add(new AtlasNodeLive(el, id, content, state, biome, flags, 0, x, y, w, h, scale, visible, 0, gridX, gridY, resolved.map, resolved.code, resolved.content, accessible, completed, kind,
-                meta.Type ?? "", meta.Group ?? "", meta.Tags ?? NoTags));
+                meta.Type ?? "", meta.Group ?? "", meta.Tags ?? NoTags, resolved.reward));
         }
         if (matched < 8) { outNodes.Clear(); Invalidate(); return false; } // canvas no longer the node container
         AllTagsResolved = allCached;   // true once every node's tags are cached (seed defaults only then)
@@ -303,6 +314,7 @@ public sealed class Poe2Atlas
         _hiddenTicks = 0;
         AllTagsResolved = false;
         _tagCache.Clear();
+        _hideoutTable = 0;
         ClearGraph();
         _currentNodeGrid = null;
     }
@@ -595,6 +607,50 @@ public sealed class Poe2Atlas
             result[goal] = path;
         }
         return result;
+    }
+
+    /// <summary>True for a hideout area ("HideoutDivine") as opposed to a map ("MapCabaret", or the claimable
+    /// "MapHideoutCanal_Claimable"). Ordinary maps can keep a previous node's reward reference in memory,
+    /// so the reward alone does not prove that a node is a player hideout.</summary>
+    public static bool IsHideoutArea(string? code) =>
+        code == PlayerHideoutCode || code?.StartsWith("Hideout", StringComparison.Ordinal) == true;
+
+    /// <summary>The reward of a player hideout node ("3x Chaos Orb"), "" when the node is a player hideout
+    /// with an unreadable reward, or null for every other node. The table's own file name identifies the
+    /// field, so a moved offset is found again instead of returning unrelated data.</summary>
+    private string? ReadHideoutReward(nint el)
+    {
+        if (!IsHideoutRewardTable(Ptr(el + _hideoutTableOff)))
+        {
+            if (_hideoutTable != 0) return null; // offset already proven: this node is not a player hideout
+            const int start = Poe2.AtlasNode.HideoutRewardTableMin;
+            Span<byte> window = stackalloc byte[Poe2.AtlasNode.HideoutRewardTableMax - start];
+            if (_reader.TryReadBytes(el + start, window) < window.Length) return null;
+            var found = -1;
+            for (var o = 0; o < window.Length && found < 0; o += 8)
+                if (IsHideoutRewardTable((nint)BitConverter.ToInt64(window[o..]))) found = start + o;
+            if (found < 0) return null;
+            _hideoutTableOff = found;
+        }
+        var row = Ptr(el + _hideoutTableOff - 8);
+        if (row == 0) return "";
+        foreach (var offset in new[] { Poe2.AtlasNode.HideoutRewardRowText, Poe2.AtlasNode.HideoutRewardRowId })
+        {
+            var text = Ptr(row + offset);
+            var value = text == 0 ? "" : _reader.ReadStringUtf16(text, 96).Trim();
+            if (value.Length is >= 2 and < 96 && !value.Any(char.IsControl)) return value;
+        }
+        return "";
+    }
+
+    private bool IsHideoutRewardTable(nint table)
+    {
+        if (!IsCanon(table)) return false;
+        if (table == _hideoutTable) return true;
+        var name = Ptr(table + Poe2.AreaInfo.FileName);
+        if (name == 0 || !_reader.ReadStringUtf16(name, 96).Contains("PlayerHideoutRewards", StringComparison.Ordinal)) return false;
+        _hideoutTable = table;
+        return true;
     }
 
     /// <summary>Resolve a node's content TAGS (display names) via its EndgameMapAtlas row (+0x310):

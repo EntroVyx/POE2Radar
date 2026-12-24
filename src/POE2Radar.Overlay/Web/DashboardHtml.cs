@@ -484,6 +484,7 @@ internal static class DashboardHtml
             <!-- quick presets -->
             <div class="controls" id="atlasPresets" style="gap:6px;margin:0 0 8px;flex-wrap:wrap">
               <span class="hint-row" style="opacity:.7;margin-right:2px">Quick&nbsp;set:</span>
+              <button class="chip" data-preset="hideouts">&#9733; Player hideouts</button>
               <button class="chip" data-preset="castles">Castles</button>
               <button class="chip" data-preset="outposts">Outposts</button>
               <button class="chip" data-preset="citadels">&#9733; Citadels</button>
@@ -500,6 +501,7 @@ internal static class DashboardHtml
               <label title="Draw in-game content art above tracked + fogged maps"><input type="checkbox" data-atset="atlasShowContentIcons"> Content icons</label>
               <label title="Content icon size (px)">Icon size <input type="number" data-atset="atlasContentIconSize" min="12" max="64" step="1" style="width:56px"></label>
               <label title="Spacing of the directional arrows along routes">Arrow spacing <input type="number" data-atset="atlasRouteArrowSpacing" min="1.5" max="18" step="0.5" style="width:56px"></label>
+              <label title="Thickness of all routes (1 = default)">Route width <input type="number" data-atset="atlasRouteWidth" min="0.5" max="2.5" step="0.25" style="width:56px"></label>
             </div>
 
             <!-- active rules (removable chips) -->
@@ -509,6 +511,7 @@ internal static class DashboardHtml
             <div class="controls" style="gap:6px;margin:0 0 8px;flex-wrap:wrap">
               <button class="chip on" data-group="all">All</button>
               <button class="chip" data-group="Kind">Kind</button>
+              <button class="chip" data-group="Reward" title="Rewards of the player hideouts on this Atlas">Reward</button>
               <button class="chip" data-group="Type">Type</button>
               <button class="chip" data-group="Content">Content</button>
               <button class="chip" data-group="Map">Map</button>
@@ -1688,13 +1691,15 @@ const biomeName=i=>(i>=0&&i<BIOMES.length)?BIOMES[i]:('biome '+i);
 function catContent(t){ const s=t.toLowerCase(); if(/not shown|\[dnt\]/.test(s))return'Hidden'; if(/boss/.test(s))return'Boss'; if(/influence/.test(s))return'Influence'; return'Mechanic'; }
 function catMap(t){ const s=t.toLowerCase(); if(/citadel/.test(s))return'Citadel'; if(/tower/.test(s))return'Tower'; if(/temple/.test(s))return'Temple'; if(/vaal/.test(s))return'Vaal'; return'Map'; }
 // Per-category colour (badge tint).
-const CATCOL={Boss:'#e0533a',Mechanic:'#3ca0ff',Influence:'#a06cff',Hidden:'#ff5db1',Citadel:'#e0b341',Castle:'#ef8752','Usable Outpost':'#3dd68c','Player Hideout':'#ffd24d',Tower:'#2fb6a8',Temple:'#d98a2b',Vaal:'#c0395a',Unique:'#c678dd',Merchant:'#5aa9e6',Map:'#8a93a0',Type:'#d98a2b'};
+const CATCOL={Boss:'#e0533a',Mechanic:'#3ca0ff',Influence:'#a06cff',Hidden:'#ff5db1',Citadel:'#e0b341',Castle:'#ef8752','Usable Outpost':'#3dd68c','Player Hideout':'#ff4fb8',Tower:'#2fd6c3',Temple:'#d98a2b',Vaal:'#c0395a',Unique:'#c678dd',Merchant:'#5aa9e6',Map:'#8a93a0',Type:'#d98a2b'};
 function catBadge(cat){ const c=CATCOL[cat]||'#8a93a0'; return '<span style="display:inline-block;padding:1px 8px;border-radius:10px;font-size:11px;font-weight:600;background:'+c+'26;color:'+c+';border:1px solid '+c+'66">'+esc(cat)+'</span>'; }
 // Build the unified filter list (content + map) with {title,count,cat,group}.
 function atlasFilterRows(d){
   const rows=[];
   // Kind rows first: tracking one (e.g. "Tower") rings + routes to EVERY map of that archetype.
   (d.allKinds||[]).forEach(t=>rows.push({title:t.tag,count:t.count,group:'Kind',cat:t.tag}));
+  // Reward rows: one per item offered by a player hideout; the tooltip shows stack size and value.
+  (d.allRewards||[]).forEach(t=>rows.push({title:t.tag,count:t.count,group:'Reward',cat:'Player Hideout',desc:t.desc}));
   // Type rows (#7): maps.json type/tags — unique / lineage / arbiter. One-click route-to-all-of-a-kind.
   (d.allDataTags||[]).forEach(t=>rows.push({title:t.tag,count:t.count,group:'Type',cat:'Type'}));
   (d.allTags||[]).forEach(t=>rows.push({title:t.tag,count:t.count,group:'Content',cat:catContent(t.tag),desc:t.desc}));
@@ -1792,6 +1797,7 @@ $('#atlasHelp')?.addEventListener('click',()=>{ const b=$('#atlasHelpBox'); if(b
 $$('[data-group]').forEach(b=>b.addEventListener('click',()=>{ atlasGroup=b.dataset.group; $$('[data-group]').forEach(x=>x.classList.toggle('on',x===b)); if(atlasData) renderAtlasHighlight(atlasData); }));
 // Quick presets: select matching rows and flip the relevant toggles in one click.
 const ATLAS_PRESETS={
+  hideouts:{m:r=>r.group==='Kind'&&r.title==='Player Hideout', trk:1,nav:1,arw:1},
   castles: {m:r=>r.group==='Kind'&&r.title==='Castle', trk:1,nav:1,arw:1},
   outposts:{m:r=>r.group==='Kind'&&r.title==='Usable Outpost', trk:1,nav:0,arw:0},
   citadels:{m:r=>r.cat==='Citadel'||/citadel/i.test(r.title), trk:1,nav:1,arw:1},

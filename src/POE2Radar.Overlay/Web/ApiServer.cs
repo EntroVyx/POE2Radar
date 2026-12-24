@@ -592,6 +592,7 @@ public sealed class ApiServer : IDisposable
         atlasShowContentIcons = _settings.AtlasShowContentIcons,
         atlasContentIconSize = _settings.AtlasContentIconSize,
         atlasRouteArrowSpacing = _settings.AtlasRouteArrowSpacing,
+        atlasRouteWidth = _settings.AtlasRouteWidth,
         atlasGroups = _settings.AtlasGroups,
     };
 
@@ -667,6 +668,7 @@ public sealed class ApiServer : IDisposable
                 case "atlasShowContentIcons" when TryBool(p.Value, out var b): _settings.AtlasShowContentIcons = b; applied.Add(p.Name); break;
                 case "atlasContentIconSize" when TryFloat(p.Value, out var f): _settings.AtlasContentIconSize = Math.Clamp(f, 12f, 64f); applied.Add(p.Name); break;
                 case "atlasRouteArrowSpacing" when TryFloat(p.Value, out var f): _settings.AtlasRouteArrowSpacing = Math.Clamp(f, 1.5f, 18f); applied.Add(p.Name); break;
+                case "atlasRouteWidth" when TryFloat(p.Value, out var f): _settings.AtlasRouteWidth = Math.Clamp(f, 0.5f, 2.5f); applied.Add(p.Name); break;
                 // Whole-object writes (the dashboard re-POSTs the full sub-object on edit). Parsed,
                 // sanitized/clamped, then swapped in. A malformed sub-object is skipped, not fatal.
                 case "styles" when p.Value.ValueKind == JsonValueKind.Object:
