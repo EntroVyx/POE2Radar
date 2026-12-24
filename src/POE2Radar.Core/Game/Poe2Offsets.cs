@@ -649,7 +649,7 @@ public static class Poe2
         public const int WorldArea   = 0x320; // WorldAreas row pointer
         public const int Content     = 0x338; // optional EndgameMapAtlas row pointer
         public const int GridPos     = 0x348; // signed (X,Y), verified against all 584 live graph edges
-        public const int State       = 0x357; // low nibble, verified against the Atlas map preview
+        public const int State       = 0x357; // low nibble; bits 0-1 = progress, bits 2-3 = region flags (see Poe2Atlas.Progress)
         public const int Biome       = 0x356;
         public const int MapNodeId   = 0x358; // node index, which can repeat across regions
         public const int Current     = 0x35C; // set on the Atlas node showing the player marker

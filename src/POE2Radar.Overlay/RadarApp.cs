@@ -69,6 +69,7 @@ public sealed class RadarApp : IDisposable
     // smooth pan) PLUS the world-walk's baked position as a fallback when that read is rejected (stale/freed
     // element scrolled off-screen, or garbage) — without the fallback those bad reads streaked lines.
     private readonly record struct AtlasPoint(nint El, float Bx, float By);
+    private const int MaxAtlasRoutes = 500; // shared connections are drawn once, so many routes stay cheap
     private sealed record AtlasAutoSpec(IReadOnlyList<AtlasPoint> Points, string? Color, int Hops, AtlasTargetClass Class);
     private sealed record AtlasRender(bool Open, IReadOnlyList<AtlasMark> Marks, AtlasPoint? Start, AtlasPoint? End, IReadOnlyList<AtlasPoint>? Route, AtlasPoint? Current, IReadOnlyList<AtlasAutoSpec> AutoRoutes)
     {
@@ -3065,8 +3066,8 @@ public sealed class RadarApp : IDisposable
                     (string.IsNullOrEmpty(n.MapType) || n.MapType == "normal" ? Enumerable.Empty<string>() : new[] { n.MapType })
                     .Concat(n.MapDataTags ?? Array.Empty<string>()))
                 .GroupBy(t => t).OrderByDescending(g => g.Count()).Select(g => new { tag = g.Key, count = g.Count() }),
-            // Player hideout rewards on this Atlas, by item. An item name works as a rule of its own.
-            allRewards = nodes.Where(n => !string.IsNullOrEmpty(n.HideoutReward))
+            // Rewards still available from the player hideouts on this Atlas, by item. An item name works as a rule of its own.
+            allRewards = nodes.Where(n => !n.Completed && !string.IsNullOrEmpty(n.HideoutReward))
                 .GroupBy(n => AtlasTarget.ParseReward(n.HideoutReward!).Name)
                 .Select(g => new { tag = g.Key, count = g.Count(), desc = string.Join(", ", g.Select(n => HideoutRewardLabel(n.HideoutReward!)).Distinct()) }),
             // The currently active rules (persisted): tracked tags (rings) + arrow tags (off-screen
@@ -3355,8 +3356,10 @@ public sealed class RadarApp : IDisposable
             // #3 declutter: hide done maps (and optionally accessible-now ones). F10 route endpoints are
             // drawn separately (BuildAtlasRoute), so they survive. Completed maps are already nav-excluded.
             if (_settings.AtlasHideCompleted && n.Completed) continue;
-            // A player hideout you can enter right now is the one worth seeing, so it is never hidden here.
             var target = AtlasTarget.Classify(n.Kind, n.Tags, n.MapType);
+            // A finished player hideout has nothing left to collect. One you can enter right now is the most
+            // worth seeing, so "hide accessible" does not apply to it.
+            if (target == AtlasTargetClass.PlayerHideout && n.Completed) continue;
             if (_settings.AtlasHideAccessible && n.Accessible && !n.Completed && target != AtlasTargetClass.PlayerHideout) continue;
 
             // #5 on-node content icons: resolve this node's content tags to icon asset basenames. Drawn on
@@ -3421,7 +3424,7 @@ public sealed class RadarApp : IDisposable
                     var (col, target) = gridColor[kv.Key];
                     autoRoutes.Add(new AtlasAutoSpec(pts, col, hops, target));
                     hopsByGrid[kv.Key] = hops;
-                    if (autoRoutes.Count >= 80) break;                            // bound per-frame work
+                    if (autoRoutes.Count >= MaxAtlasRoutes) break;                // bound per-frame work
                 }
             }
         }

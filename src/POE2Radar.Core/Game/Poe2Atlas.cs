@@ -273,8 +273,7 @@ public sealed class Poe2Atlas
                 _currentNodeGrid = (gridX, gridY);
             var uiFlags = BitConverter.ToUInt32(buf, Poe2.UiElement.Flags);
             var visible = ((uiFlags >> Poe2.UiElement.FlagVisibleBit) & 1) != 0;
-            var accessible = state is 1 or 2;
-            var completed = state == 3;
+            var (accessible, completed) = Progress(state);
             // Resolved (cached): map names and rolled content tags.
             // Budget-limited per call so the first read doesn't hitch the tick; fills in over a few calls.
             if (!_tagCache.TryGetValue(el, out var resolved) || resolved.grid != (gridX, gridY))
@@ -608,6 +607,10 @@ public sealed class Poe2Atlas
         }
         return result;
     }
+
+    /// <summary>Progress from a node's state nibble. Only the low two bits hold it (1 or 2 = can be run now,
+    /// 3 = done); 4 and 8 mark special regions, so a finished map there reads 7 or 15.</summary>
+    public static (bool Accessible, bool Completed) Progress(byte state) => ((state & 3) is 1 or 2, (state & 3) == 3);
 
     /// <summary>True for a hideout area ("HideoutDivine") as opposed to a map ("MapCabaret", or the claimable
     /// "MapHideoutCanal_Claimable"). Ordinary maps can keep a previous node's reward reference in memory,

@@ -52,6 +52,9 @@ Check(!Poe2Atlas.IsHideoutArea("MapCabaret") && !Poe2Atlas.IsHideoutArea("MapHid
 Check(AtlasTarget.ResolveColor(AtlasTargetClass.PlayerHideout, "#ffd24d") == "#ff4fb8", "Old stock colour is replaced");
 Check(AtlasTarget.ResolveColor(AtlasTargetClass.Tower, "#123456") == "#123456", "User colour is kept");
 Check(AtlasTarget.ResolveColor(AtlasTargetClass.Other, "#3ca0ff") == "#3ca0ff", "Ordinary content keeps its rule colour");
+foreach (var (state, accessible, completed) in new (byte, bool, bool)[]
+    { (0, false, false), (1, true, false), (2, true, false), (3, false, true), (4, false, false), (5, true, false), (7, false, true), (12, false, false), (15, false, true) })
+    Check(Poe2Atlas.Progress(state) == (accessible, completed), $"Atlas state {state}");
 Check(AtlasTarget.ParseReward("3x Chaos Orb") == (3, "Chaos Orb"), "Stacked reward");
 Check(AtlasTarget.ParseReward("20x Exalted Orb") == (20, "Exalted Orb"), "Two-digit stack");
 Check(AtlasTarget.ParseReward("Mageblood") == (1, "Mageblood"), "Single reward");
