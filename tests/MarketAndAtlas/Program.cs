@@ -388,9 +388,22 @@ Check(PriceBook.Choose(new(10, 2, 1), 11) == (10, false), "One hour that agrees 
     Check(!RitualGuide.Readable(view, [150d], 100) && RitualGuide.Readable(view, [5d], 100) && !RitualGuide.Readable(view with { Tribute = -1 }, [5d], 100), "No suggestion from half a reading");
     // A real window: 891 tribute left, one reroll that can't be paid. Bartering, Amelioration, Sinistral, Greater, Ancients, Stocky Mitts.
     RitualOffer[] window = [new(7.77, 152, false, 8), new(34.53, 1078, false, 55), new(15.57, 610, false, 41), new(5.41, 245, false, 12), new(12.14, 640, false, 32), new(22.74, 4426, false, 205), new(140.83, 0, true)];
-    string Order(bool hourglass) => string.Join(" ", RitualPlanner.Plan(window, 891, 1, true, 0.05, 100, 312.9, hourglass).Steps.Select(s => $"{s.Act}{s.Offer}:{s.Left}"));
-    Check(Order(false) == "Spend0:739 Spend2:129 Defer1:74 Defer3:62 Defer4:30 King-1:0", "What does not fit is deferred before the king gets the rest: " + Order(false));
-    Check(Order(true).StartsWith("Defer1:836") && Order(true).EndsWith("Spend2:30 King-1:0"), "With the hourglass on, deferring comes first: " + Order(true));
+    var steps = RitualPlanner.Plan(window, 891, 1, true, 0.05, 100, 312.9).Steps;
+    var order = string.Join(" ", steps.Select(s => $"{s.Act}{s.Offer}:{s.Left}"));
+    Check(order == "Defer1:836 Defer3:824 Defer4:792 Spend0:640 Spend2:30 King-1:0", "All deferrals come together, then the rest: " + order);
+    foreach (var gone in new[] { 1, 3, 4 })   // whichever is deferred first, the others stay on the list
+    {
+        var then = window.ToArray(); then[gone] = then[gone] with { Cost = 0, Deferred = true };
+        var rest = RitualPlanner.Plan(then, 891 - window[gone].Fee, 1, true, 0.05, 100, 312.9).Steps.Where(s => s.Act == RitualAct.Defer).Select(s => s.Offer);
+        Check(rest.SequenceEqual(new[] { 1, 3, 4 }.Where(k => k != gone)), "The list does not change while deferring");
+    }
+    var seen = new Poe2Live.RitualView(window.Select((_, k) => new Poe2Live.RitualReward(default, null, "R" + k, true, 100 * k, 10, 70, 70)).ToList(),
+        window.Select(o => new Poe2Live.RitualCost(o.Cost, o.Cost, o.Deferred, o.Fee)).ToList(), 891, 1, true, (0, 0, 900, 500), default, (400, 10, 50, 50), (200, 450, 100, 50));
+    string[] labels = window.Select((_, k) => "R" + k).ToArray(); var sure = new bool[window.Length];
+    RitualGuideView Show(bool on) => RitualGuide.Build(seen with { Deferring = on }, labels, window.Select(o => o.Value).ToList(), sure, RitualPlanner.Plan(window, 891, 1, true, 0.05, 100, 312.9), 0.05, 100, v => $"{v:0} ex");
+    Check(Show(true).Marks!.Select(m => m.X).SequenceEqual([100f, 300f, 400f]) && Show(true).ArrowY < 0, "Every item to defer is marked at once");
+    Check(Show(false).Marks!.Count == 3 && Show(false).ArrowX == 425, "With the hourglass off they are marked too, and the arrow is on the hourglass");
+    Check(new[] { "R1", "R3", "R4" }.All(n => Show(true).Lines.Any(l => l.Text.Contains(n))) && Show(true).Lines.Any(l => l.Text == "Then: take R0."), "The text lists them all and what comes after");
     // Real numbers from a window with returned items, hourglass off and on.
     Poe2Live.RitualCost[] off = [new(4016, 4100, false), new(962, 12125, false), new(17092, 21364, false)], on = [new(205, 4100, false), new(607, 12125, false), new(1069, 21364, false)];
     Check(!Poe2Live.IsDeferring("offer tribute to the king", off) && Poe2Live.IsDeferring("defer item", on), "The button says whether the hourglass is on");

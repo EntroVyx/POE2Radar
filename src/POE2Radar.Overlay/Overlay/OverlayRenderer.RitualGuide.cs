@@ -55,6 +55,23 @@ public sealed partial class OverlayRenderer
         }
         finally { foreach (var layout in layouts) layout.Dispose(); }
 
+        for (var i = 0; i < (guide.Marks?.Count ?? 0); i++)
+        {
+            var m = guide.Marks![i];
+            if (m.W <= 0) continue;
+            var frame = new Vortice.RawRectF(m.X + 2f, m.Y + 2f, m.X + m.W - 2f, m.Y + m.H - 2f);
+            _bStyle!.Color = new Color4(0f, 0f, 0f, 1f); rt.DrawRectangle(frame, _bStyle, 6f * ui);
+            _bStyle.Color = ColorFromU(0xFF4FD8FF); rt.DrawRectangle(frame, _bStyle, 3f * ui);
+            if (guide.Marks.Count < 2) continue;
+            // Its number in the text, in the top right corner: the game writes the stack on the left.
+            var size = 20f * ui; var corner = new Vortice.RawRectF(m.X + m.W - size, m.Y, m.X + m.W, m.Y + size);
+            rt.FillRectangle(corner, _bStyle);
+            using var number = _window.DWriteFactory.CreateTextLayout((i + 1).ToString(), _guideTitle!, size, size);
+            number.TextAlignment = TextAlignment.Center; number.ParagraphAlignment = ParagraphAlignment.Center;
+            _bStyle.Color = new Color4(0f, 0f, 0f, 1f);
+            rt.DrawTextLayout(new NumVec2(corner.Left, corner.Top - 1f * ui), number, _bStyle);
+        }
+
         if (guide.ArrowY < 0) return;
         // Above a button it points down; on an item it points at the corner, so the price stays readable.
         var tip = new NumVec2(guide.ArrowX, guide.ArrowY);

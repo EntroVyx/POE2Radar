@@ -15,7 +15,7 @@ public sealed partial class RadarApp
         { _settings.GroundItems.RitualDeferFee = share; _settings.Save(); }
         var fee = _settings.GroundItems.RitualDeferFee;
         var offers = view.Costs.Select((c, k) => new RitualOffer(values[k], c.Cost, c.Deferred, c.FeeAt(fee))).ToList();
-        var plan = RitualPlanner.Plan(offers, view.Tribute, view.Rerolls, view.KingButton.W > 0, fee, worth, _priceBook.ExPerDivine, view.Deferring);
+        var plan = RitualPlanner.Plan(offers, view.Tribute, view.Rerolls, view.KingButton.W > 0, fee, worth, _priceBook.ExPerDivine);
         return RitualGuide.Build(view, names, values, unsure, plan, fee, worth, _priceBook.Format);
     }
 }

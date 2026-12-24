@@ -25,8 +25,7 @@ public static class RitualPlanner
     /// <param name="tribute">-1 = not read.</param>
     /// <param name="rerolls">-1 = not read (tried as if there was one).</param>
     /// <param name="fee">Share of the price the game asks to defer, for offers without a <see cref="RitualOffer.Fee"/>.</param>
-    /// <param name="deferring">The hourglass is on: list what to defer first, so it is clicked only once.</param>
-    public static RitualPlan Plan(IReadOnlyList<RitualOffer> offers, int tribute, int rerolls, bool king, double fee, double worth, double exPerDivine, bool deferring = false)
+    public static RitualPlan Plan(IReadOnlyList<RitualOffer> offers, int tribute, int rerolls, bool king, double fee, double worth, double exPerDivine)
     {
         var left = Math.Max(0, tribute); var missed = -1;
         var take = new List<(RitualAct Act, int Offer)>(); var defer = new List<(RitualAct Act, int Offer)>();
@@ -57,7 +56,7 @@ public static class RitualPlanner
         else Share(deals, RitualAct.Spend, report: false);
 
         var steps = new List<RitualStep>(); var run = Math.Max(0, tribute);
-        foreach (var (act, k) in deferring ? defer.Concat(take) : take.Concat(defer))
+        foreach (var (act, k) in defer.Concat(take))   // all deferrals together: each time they are split costs a click on the hourglass
             steps.Add(new RitualStep(act, k, run -= act == RitualAct.Defer ? Fee(k) : offers[k].Cost));
         if (reroll) steps.Add(new RitualStep(RitualAct.Reroll, -1, Math.Max(0, left - RerollCost)));
         else steps.Add(new RitualStep(king && left > 0 ? RitualAct.King : RitualAct.Done, -1, king ? 0 : left));
