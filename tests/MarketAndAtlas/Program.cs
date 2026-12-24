@@ -545,6 +545,9 @@ Check(valuePanels.Count == 2 && valuePanels.Single(p => p.Panel.Panel == UiItemP
     valuePanels.Single(p => p.Panel.Panel == UiItemPanelKind.Inventory).Panel.Exalted == 4 &&
     valuePanels.All(p => !p.Panel.Complete && p.Panel.Items == 1) && valuePanels.Sum(p => p.Labels.Count) == 2,
     "Visible-slot valuation uses stack totals and separates panels, skips duplicates, vendor and clipped slots, flags partial scans");
+var quad = POE2Radar.Overlay.Items.StashValuation.Build(new Poe2Live.ItemPanelScan([slot, slot with { W = 80, Item = currency with { ItemAddr = 21 } }], true, (18, 164, 849, 849)), valuationCfg,
+    _ => new PriceResult("Stack", 2, 100, "Currency", 100), ex => $"{ex} ex", 2, ex => $"{ex}");
+Check(quad.Single().Labels.Select(l => l.Text).SequenceEqual(["6", "6 ex"]) && quad.Single().Panel.Area is { W: 849 }, "Quad-tab cells get the short price, and the summary knows the page");
 var itemHighlights = POE2Radar.Overlay.Config.ItemHighlightSettings.CreateDefault();
 Check(!itemHighlights.Enabled, "Vendor/stash scanner is opt-in");
 itemHighlights.Enabled = true;

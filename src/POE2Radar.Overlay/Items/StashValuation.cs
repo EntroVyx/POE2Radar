@@ -7,7 +7,8 @@ namespace POE2Radar.Overlay.Items;
 public sealed record SlotValueLabel(float X, float Y, float W, float H, string Text, bool Highlight);
 public sealed record StashValueRow(string Name, int Stack, double Exalted, string Value, bool LowConfidence);
 public sealed record StashValuePanel(UiItemPanelKind Panel, double Exalted, string Total, int Priced, int Items,
-    bool Complete, int LowConfidence, IReadOnlyList<StashValueRow> Top, float AnchorX, float AnchorY);
+    bool Complete, int LowConfidence, IReadOnlyList<StashValueRow> Top, float AnchorX, float AnchorY,
+    (float X, float Y, float W, float H)? Area = null);
 public sealed record StashValueSnapshot(IReadOnlyList<SlotValueLabel> Labels, IReadOnlyList<StashValuePanel> Panels)
 {
     public static readonly StashValueSnapshot Empty = new([], []);
@@ -21,7 +22,8 @@ public static class StashValuation
         Poe2Live.UiItemSlot First, Poe2Live.UiItemSlot Last);
 
     public static IReadOnlyList<PanelResult> Build(Poe2Live.ItemPanelScan scan, StashValueSettings cfg,
-        Func<Poe2Live.ItemDetails, PriceResult?> price, Func<double, string> format, int minQuantity)
+        Func<Poe2Live.ItemDetails, PriceResult?> price, Func<double, string> format, int minQuantity,
+        Func<double, string>? compact = null)
     {
         var results = new List<PanelResult>();
         var distinct = scan.Slots.Where(s => s.InViewport && (s.Panel == UiItemPanelKind.Stash ||
@@ -42,13 +44,13 @@ public static class StashValuation
                 var value = format(total) + (thin ? "?" : "");
                 rows.Add(new(entry.Name, stack, total, value, thin));
                 if (cfg.ShowSlotLabels && total >= cfg.MinLabelEx)
-                    labels.Add(new(slot.X, slot.Y, slot.W, slot.H, value, total >= cfg.HighlightMinEx && !thin));
+                    labels.Add(new(slot.X, slot.Y, slot.W, slot.H, compact != null && slot.W < 50f ? compact(total) + (thin ? "?" : "") : value, total >= cfg.HighlightMinEx && !thin));
             }
             var ex = rows.Sum(r => r.Exalted);
             var anchorX = group.Key == UiItemPanelKind.Stash ? slots.Max(s => s.X + s.W) + 8f : slots.Min(s => s.X) - 8f;
             var panel = new StashValuePanel(group.Key, ex, format(ex), rows.Count, slots.Length, scan.Complete,
                 rows.Count(r => r.LowConfidence), rows.OrderByDescending(r => r.Exalted).Take(cfg.TopCount).ToArray(), anchorX,
-                slots.Min(s => s.Y));
+                slots.Min(s => s.Y), group.Key == UiItemPanelKind.Stash ? scan.StashArea : null);
             results.Add(new(panel, labels, slots[0], slots[^1]));
         }
         return results;

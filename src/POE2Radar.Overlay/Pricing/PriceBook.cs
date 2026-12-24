@@ -195,6 +195,13 @@ public sealed partial class PriceBook
         return $"{ex:0.##} ex";
     }
 
+    /// <summary>A value that fits the small cells of a quad tab: "0.8", "12", "2.4d". Exalted unless it ends in d.</summary>
+    public string FormatCompact(double ex)
+    {
+        var (value, unit) = ExPerDivine > 1 && ex >= ExPerDivine ? (ex / ExPerDivine, "d") : (ex, "");
+        return value.ToString(value >= 10 ? "0" : "0.#") + unit;
+    }
+
     // ── fetch ────────────────────────────────────────────────────────────────
 
     private async Task FetchAsync()

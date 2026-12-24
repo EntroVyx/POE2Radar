@@ -534,6 +534,8 @@ public sealed partial class OverlayRenderer : IDisposable
                 var w = MathF.Max(slot.W, slot.Text.Length * 7f + 4f);
                 var x = Math.Clamp(slot.X + (slot.W - w) / 2f, 0f, MathF.Max(0, ctx.WindowWidth - w));
                 var y = MathF.Max(0, slot.Y + slot.H - 15f);
+                // A narrow cell keeps its chip narrow, so it does not cover the item beside it.
+                if (slot.W < 50f) { w = slot.Text.Length * 7f + 4f; x = Math.Clamp(slot.X + (slot.W - w) / 2f, 0f, MathF.Max(0, ctx.WindowWidth - w)); }
                 rt.FillRectangle(new Vortice.RawRectF(x, y, x + w, y + 15f), _bPanel!);
                 _bStyle!.Color = slot.Highlight ? ColItemHi : ColItemText;
                 if (slot.Highlight) rt.DrawRectangle(new Vortice.RawRectF(slot.X, slot.Y, slot.X + slot.W, slot.Y + slot.H), _bStyle, 2f);
@@ -545,6 +547,7 @@ public sealed partial class OverlayRenderer : IDisposable
         foreach (var p in values.Panels)
         {
             var inventory = p.Panel == POE2Radar.Core.Game.UiItemPanelKind.Inventory;
+            if (p.Area is { W: > 300f } area) { DrawStashFooter(rt, ctx, cfg, p, area); continue; }
             var collapsed = inventory ? cfg.InventoryPanelCollapsed : cfg.PanelCollapsed;
             var w = MathF.Min(260f, MathF.Max(20f, ctx.WindowWidth - 8f));
             var h = collapsed ? 24f : 44f + p.Top.Count * 16f;
@@ -569,6 +572,35 @@ public sealed partial class OverlayRenderer : IDisposable
                 if (w > 84f) rt.DrawText(row.Stack > 1 ? $"{row.Stack}x {row.Name}" : row.Name, _tf!, new Rect(x + 79f, rowY, w - 84f, 16f), _bText!, DrawTextOptions.Clip);
                 rowY += 16f;
             }
+        }
+    }
+
+    /// <summary>The total of the open stash tab in the empty strip between its grid and the game's search box, with the top items in columns.</summary>
+    private void DrawStashFooter(ID2D1RenderTarget rt, RenderContext ctx, StashValueSettings cfg, POE2Radar.Overlay.Items.StashValuePanel p, (float X, float Y, float W, float H) area)
+    {
+        const float line = 16f, title = 24f, cell = 270f;
+        var top = area.Y + area.H + 8f;
+        var room = ctx.WindowHeight * 0.805f - top;                       // the search box starts at 0.82 of the height
+        var rows = cfg.PanelCollapsed ? 0 : Math.Max(0, (int)((room - title - 4f) / line));
+        var columns = Math.Max(1, (int)((area.W - 10f) / cell));
+        var shown = Math.Min(p.Top.Count, rows * columns);
+        var used = Math.Min(rows, (shown + columns - 1) / columns);       // as few lines as the items need
+        var box = new Vortice.RawRectF(area.X, top, area.X + area.W, top + title + (used > 0 ? used * line + 4f : 0f));
+        rt.FillRectangle(box, _bPanel!);
+        _bStyle!.Color = ColItemHi;
+        rt.DrawRectangle(box, _bStyle, 1f);
+        rt.DrawText($"{(cfg.PanelCollapsed ? ">" : "v")} Stash tab  {p.Total}", _tf!, new Rect(box.Left + 6f, top + 4f, 260f, line), _bStyle, DrawTextOptions.Clip);
+        rt.DrawText($"{p.Priced} of {p.Items} items have a market price{(p.LowConfidence > 0 ? $", {p.LowConfidence} uncertain (?)" : "")}{(p.Complete ? "" : ", partial read")}",
+            _tf!, new Rect(box.Left + 270f, top + 4f, area.W - 276f, line), _bText!, DrawTextOptions.Clip);
+        _legendRowRects.Add((new Vortice.RawRectF(box.Left, top, box.Right, top + title), "stash-collapse"));
+        var width = (area.W - 10f) / columns;
+        for (var i = 0; i < shown; i++)
+        {
+            var row = p.Top[i];
+            float x = box.Left + 6f + i / used * width, y = top + title + i % used * line;
+            _bStyle.Color = row.Exalted >= cfg.HighlightMinEx && !row.LowConfidence ? ColItemHi : ColItemText;
+            rt.DrawText(row.Value, _tf!, new Rect(x, y, 74f, line), _bStyle, DrawTextOptions.Clip);
+            rt.DrawText(row.Stack > 1 ? $"{row.Stack}x {row.Name}" : row.Name, _tf!, new Rect(x + 76f, y, width - 80f, line), _bText!, DrawTextOptions.Clip);
         }
     }
     private static readonly Color4 ColItemText = new(0.92f, 0.92f, 0.92f, 1.0f);  // off-white — below-threshold label

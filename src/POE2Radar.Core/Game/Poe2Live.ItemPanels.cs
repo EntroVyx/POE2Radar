@@ -8,7 +8,10 @@ public sealed partial class Poe2Live
     public readonly record struct ItemDetails(nint ItemAddr, Rarity Rarity, bool Identified, string Metadata,
         string? BaseName, int Sockets, IReadOnlyList<ItemModInfo> Mods, string? Art = null, int Stack = 1);
     public readonly record struct UiItemSlot(UiItemPanelKind Panel, nint Element, ItemDetails Item, float X, float Y, float W, float H, bool InViewport = true);
-    public sealed record ItemPanelScan(IReadOnlyList<UiItemSlot> Slots, bool Complete);
+    /// <summary><see cref="StashArea"/>: screen rect of the open stash page, the same for every kind of tab (null when not found).</summary>
+    public sealed record ItemPanelScan(IReadOnlyList<UiItemSlot> Slots, bool Complete, (float X, float Y, float W, float H)? StashArea = null);
+    // The "Stash" caption sits nine levels above the slots of an ordinary tab, and deeper for tabs in folders.
+    private const int PanelCaptionLevels = 16;
 
     // Reuse the shared current item-slot offsets and inspection reader (PR #17).
     public IReadOnlyList<UiItemSlot> ReadOpenItemPanels(nint inGameState, float winW, float winH, CancellationToken ct = default)
@@ -64,6 +67,7 @@ public sealed partial class Poe2Live
         }
 
         var result = new List<UiItemSlot>();
+        (float X, float Y, float W, float H)? stashArea = null;
         var itemCache = new Dictionary<nint, ItemDetails>();
         var viewportCache = new Dictionary<nint, (bool Ok, float X, float Y, float W, float H, nint Parent)>();
         foreach (var (grid, group) in slots)
@@ -71,7 +75,7 @@ public sealed partial class Poe2Live
             if (ct.IsCancellationRequested || watch.ElapsedMilliseconds >= 400 || result.Count >= maxSlots) { complete = false; break; }
             var labels = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var cur = grid;
-            for (var up = 0; cur != 0 && cur != root && up < 6; cur = Ptr(cur + Poe2.UiElement.Parent), up++)
+            for (var up = 0; cur != 0 && cur != root && up < PanelCaptionLevels; cur = Ptr(cur + Poe2.UiElement.Parent), up++)
             {
                 if (texts.TryGetValue(cur, out var own)) labels.Add(own);
                 if (!children.TryGetValue(cur, out var kids)) continue;
@@ -103,6 +107,13 @@ public sealed partial class Poe2Live
                 gw * gh >= rects.Max(r => r.W * r.H) * 3f;
             var kind = UiItemPanelClassifier.Classify(labels.ToArray(), left, top, width, height, rects.Count, winW, winH, inventoryGrid);
             if (kind == UiItemPanelKind.Unknown) continue;
+            if (kind == UiItemPanelKind.Stash && stashArea == null)
+            {
+                cur = grid;   // the outermost page container: a folder has another one inside
+                for (var up = 0; cur != 0 && cur != root && up < PanelCaptionLevels; cur = Ptr(cur + Poe2.UiElement.Parent), up++)
+                    if (ReadStdWString(cur + Poe2.UiElement.Name) == "pages_container" && TryUiElementRect(cur, winW, winH, out var ax, out var ay, out var aw, out var ah))
+                        stashArea = (ax, ay, aw, ah);
+            }
             foreach (var r in rects)
             {
                 if (ct.IsCancellationRequested || watch.ElapsedMilliseconds >= 400 || result.Count >= maxSlots) { complete = false; break; }
@@ -126,7 +137,7 @@ public sealed partial class Poe2Live
                 result.Add(new UiItemSlot(kind, r.Element, details, r.X, r.Y, r.W, r.H, inViewport));
             }
         }
-        return new(result, complete);
+        return new(result, complete, stashArea);
     }
 
     private bool SlotCenterVisible(nint element, nint root, float cx, float cy, float slotArea, float winW, float winH,

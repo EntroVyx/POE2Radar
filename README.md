@@ -11,6 +11,7 @@
 >   Atlas horizon point the right way.
 > - `Hideout rewards` in the Atlas tab: highlight or hide each reward, with a least amount and value.
 > - Islands of the Uncharted Waters are named and rated, with a route through the best ones.
+> - Stash: a price on every item of the open tab, and its total and top items below the grid (`Item Value` tab).
 > - Ritual: value per 1,000 tribute on every reward, and a suggested next step. It only shows text, it never clicks.
 >
 > Credits (all MIT): island ratings and route from [shanhq96](https://github.com/shanhq96/POE2Radar), the Ritual window
