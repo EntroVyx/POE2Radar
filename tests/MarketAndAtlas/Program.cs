@@ -288,6 +288,24 @@ Check(DisplayRules.ChestRarityRules(new RadarStyles()).All(r => !r.Enabled) &&
 Check(!DisplayRules.BuiltInTileRules().Single(r => r.Name == "WaygateDevice").Navigable, "Waygate is visible without a forced default path");
 Check(!new PriceResult("Rune", 5, 0, "Runes", -1).LowConfidence(2), "Unknown supply retains existing confidence behavior");
 Check(new PriceResult("Unique", 1000, 1, "UniqueWeapons", 1).LowConfidence(2), "Thin supply marked uncertain");
+Check(new PriceResult("Omen", 1000, 50, "Ritual", 500, Unsure: true).LowConfidence(0), "Conflicting sources marked uncertain");
+Check(ExchangeHistory.WeightedMedian([(10, 5), (11, 5), (5000, 1)]) == 11, "One absurd trade does not move the price");
+Check(ExchangeHistory.WeightedMedian([]) is null, "No trades, no price");
+{
+    const string ex = ExchangeHistory.Exalted, div = ExchangeHistory.Divine, chaos = ExchangeHistory.Chaos, omen = "Metadata/Items/Currency/Omen";
+    static string Pair(string a, long x, string b, long y, string league = "Test") =>
+        "{\"league\":\"" + league + "\",\"volume_traded\":{\"" + a + "\":" + x + ",\"" + b + "\":" + y + "}}";
+    using var hour = System.Text.Json.JsonDocument.Parse("{\"markets\":[" + string.Join(",", Pair(div, 10, ex, 3000), Pair(chaos, 100, ex, 1200),
+        Pair(omen, 4, div, 8), Pair(omen, 1, ex, 9000, "Other league"), Pair(omen, 0, ex, 5), Pair(omen, 3, "Metadata/Items/Other", 3)) + "]}");
+    var trades = ExchangeHistory.Parse(hour.RootElement, "test");
+    var market = ExchangeHistory.Summarize([trades, trades, trades])!;
+    Check(market.ExPerDivine == 300 && market.ExPerChaos == 12, "Exchange rates from real trades");
+    Check(market.Prices[omen] is { Exalted: 600, Units: 12, Seen: 3 }, "Item traded for divines is priced in exalts, one league only");
+    Check(ExchangeHistory.Summarize([]) is null, "No published hour falls back to poe.ninja");
+}
+Check(PriceBook.Choose(new(2450, 40, 9), 9149) == (2450, false), "Steady exchange trades win over poe.ninja");
+Check(PriceBook.Choose(new(195, 2, 1), 3.5) == (3.5, true), "One odd hour that disagrees takes the lower price, marked");
+Check(PriceBook.Choose(new(10, 2, 1), 11) == (10, false), "One hour that agrees is fine");
 
 var cache = Path.GetTempFileName();
 try

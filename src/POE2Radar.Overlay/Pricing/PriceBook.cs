@@ -10,16 +10,16 @@ namespace POE2Radar.Overlay.Pricing;
 /// economy unit). <see cref="Quantity"/> is the listing count / trade volume — a confidence signal:
 /// low-volume rows are often mislisted (a 2-listing leveling unique priced at 5000 div).
 /// </summary>
-public readonly record struct PriceResult(string Name, double Exalted, int Quantity, string Category, int Supply = -1)
+public readonly record struct PriceResult(string Name, double Exalted, int Quantity, string Category, int Supply = -1, bool Unsure = false)
 {
-    public bool LowConfidence(int minQty) => minQty > 0 &&
+    public bool LowConfidence(int minQty) => Unsure || minQty > 0 &&
         (Supply >= 0 ? Supply < minQty : Quantity > 0 && Quantity < minQty);
 }
 
 /// <summary>
 /// Centralized price source, ported in spirit from the user's PoE1 NinjaPriceService and built around
-/// the live <b>poe.ninja</b> PoE2 economy API (the gold-standard source, estimated off the official trade
-/// API). Fetches the current league's currency-like + unique prices, converts everything to Exalted, and
+/// the live <b>poe.ninja</b> PoE2 economy API, with the prices of everything the Currency Exchange sells taken from
+/// its real trades instead (see <c>PriceBook.Sources.cs</c>). Fetches the current league's currency-like + unique prices, converts everything to Exalted, and
 /// indexes them by normalized name AND by 2D-art basename (the bridge to in-game item reads: a dropped
 /// item's RenderItem .dds basename equals poe.ninja's icon basename), caches to disk, and refreshes on a
 /// TTL. Reads are lock-free off volatile snapshots; the whole index is swapped atomically.
@@ -41,7 +41,7 @@ public readonly record struct PriceResult(string Name, double Exalted, int Quant
 /// <para>This is the recyclable data source: ground-loot valuation, runeforge rewards, expedition choices,
 /// ritual/vendor overlays all consume <see cref="TryByArt"/> / <see cref="TryByName"/>.</para>
 /// </summary>
-public sealed class PriceBook
+public sealed partial class PriceBook
 {
     // poe.ninja "stash item" overview types (icon → art basename + price inline per line). Mostly
     // uniques, plus PrecursorTablets (the atlas/tower tablets — Overseer/Breach/Ritual/… Tablet), which
@@ -63,7 +63,7 @@ public sealed class PriceBook
 
     private const string NinjaExchange = "https://poe.ninja/poe2/api/economy/exchange/current/overview";
     private const string NinjaStashItem = "https://poe.ninja/poe2/api/economy/stash/current/item/overview";
-    private const int CacheVersion = 3;
+    private const int CacheVersion = 4;
 
     private static readonly HttpClient Http = CreateHttp();
     private static readonly JsonSerializerOptions Json = new()
@@ -96,7 +96,7 @@ public sealed class PriceBook
     public DateTime LastFetchUtc => _lastFetchUtc;
     public int RefreshIntervalMinutes { get; set; } = 30;
 
-    private sealed record PricedItem(string Name, double Exalted, int Quantity, string Category, int Supply = -1);
+    private sealed record PricedItem(string Name, double Exalted, int Quantity, string Category, int Supply = -1, bool Unsure = false);
 
     public PriceBook(string cachePath, string? leagueOverride = null)
     {
@@ -183,9 +183,9 @@ public sealed class PriceBook
     private static PriceResult? Lookup(Dictionary<string, PricedItem> index, string key, string? baseType)
     {
         if (!string.IsNullOrWhiteSpace(baseType) && index.TryGetValue(VariantKey(key, baseType), out var exact))
-            return new PriceResult(exact.Name, exact.Exalted, exact.Quantity, exact.Category, exact.Supply);
+            return new PriceResult(exact.Name, exact.Exalted, exact.Quantity, exact.Category, exact.Supply, exact.Unsure);
         return index.TryGetValue(key, out var item)
-            ? new PriceResult(item.Name, item.Exalted, item.Quantity, item.Category, item.Supply) : null;
+            ? new PriceResult(item.Name, item.Exalted, item.Quantity, item.Category, item.Supply, item.Unsure) : null;
     }
 
     /// <summary>Convert an Exalted value to a short display string in the largest sensible unit.</summary>
@@ -211,19 +211,42 @@ public sealed class PriceBook
 
             double? exPerDivine = null;
             double? exPerChaos = null;
+            var failed = new HashSet<string>(StringComparer.Ordinal);
+            var scoutTask = FetchScoutAsync(lg);
+            var marketTask = _exchangeHistory.FetchAsync(Http, league, DateTimeOffset.UtcNow);
             foreach (var type in ExchangeTypes)
             {
                 var core = await FetchExchangeAsync(lg, type, byArt, byName).ConfigureAwait(false);
+                if (core == null) failed.Add(type);
                 exPerDivine ??= core?.ExaltedPer("divine");
                 exPerChaos ??= core?.ExaltedPer("chaos");
             }
             foreach (var type in UniqueTypes)
             {
                 var core = await FetchUniquesAsync(lg, type, byArt, byName).ConfigureAwait(false);
+                if (core == null) failed.Add(type);
                 exPerDivine ??= core?.ExaltedPer("divine");
                 exPerChaos ??= core?.ExaltedPer("chaos");
             }
 
+            var scout = await scoutTask.ConfigureAwait(false);
+            var market = await marketTask.ConfigureAwait(false);
+            if (string.Equals(league, _league, StringComparison.OrdinalIgnoreCase))
+            {
+                KeepPrevious(failed, _byArt, byArt);
+                KeepPrevious(failed, _byName, byName);
+                if (ExPerDivine > 1) exPerDivine ??= ExPerDivine;
+                if (ExPerChaos > 1) exPerChaos ??= ExPerChaos;
+            }
+            var names = new Dictionary<string, string>(_itemNames, StringComparer.Ordinal);
+            foreach (var s in scout) if (s.Id != null) names[s.Id] = s.Name;
+            _itemNames = names;
+            if (market != null)
+            {
+                ApplyExchange(market, names, byArt, byName);
+                (exPerDivine, exPerChaos) = (market.ExPerDivine, market.ExPerChaos);
+            }
+            CheckUniques(scout, byArt, byName);
             if (byArt.Count == 0 && byName.Count == 0) { Status = "fetch returned no rows"; return; }
 
             _byArt = byArt;
@@ -232,7 +255,9 @@ public sealed class PriceBook
             ExPerDivine = exPerDivine ?? 1;
             ExPerChaos = exPerChaos ?? 1;
             _lastFetchUtc = DateTime.UtcNow;
-            Status = $"loaded {byName.Count} by name + {byArt.Count} by art for '{league}'";
+            Status = $"loaded {byName.Count} by name + {byArt.Count} by art for '{league}' (" +
+                (market != null ? $"{market.Prices.Count} from real exchange trades" : "poe.ninja only") +
+                (failed.Count > 0 ? $"; kept old prices for {string.Join(", ", failed)}" : "") + ")";
             SaveCache();
         }
         catch (Exception ex) { Status = $"fetch failed: {ex.Message}"; }
@@ -370,6 +395,7 @@ public sealed class PriceBook
         public double ExPerChaos { get; set; }
         public Dictionary<string, PricedItem> ByArt { get; set; } = new();
         public Dictionary<string, PricedItem> ByName { get; set; } = new();
+        public Dictionary<string, string> ItemNames { get; set; } = new();
     }
 
     private void TryLoadCache()
@@ -388,6 +414,7 @@ public sealed class PriceBook
             _byArt = new Dictionary<string, PricedItem>(dto.ByArt, StringComparer.OrdinalIgnoreCase);
             _byName = new Dictionary<string, PricedItem>(dto.ByName, StringComparer.OrdinalIgnoreCase);
             _league = dto.League;
+            _itemNames = new Dictionary<string, string>(dto.ItemNames, StringComparer.Ordinal);
             _lastFetchUtc = dto.Version == CacheVersion ? dto.FetchedUtc : DateTime.MinValue;
             if (dto.ExPerDivine > 0) ExPerDivine = dto.ExPerDivine;
             if (dto.ExPerChaos > 0) ExPerChaos = dto.ExPerChaos;
@@ -406,7 +433,7 @@ public sealed class PriceBook
             {
                 Version = CacheVersion, League = _league, FetchedUtc = _lastFetchUtc,
                 ExPerDivine = ExPerDivine, ExPerChaos = ExPerChaos,
-                ByArt = new(_byArt), ByName = new(_byName),
+                ByArt = new(_byArt), ByName = new(_byName), ItemNames = _itemNames,
             };
             File.WriteAllText(_cachePath, JsonSerializer.Serialize(dto, Json));
         }
