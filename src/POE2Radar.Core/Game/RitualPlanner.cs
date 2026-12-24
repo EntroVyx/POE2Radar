@@ -1,7 +1,7 @@
 namespace POE2Radar.Core.Game;
 
 /// <summary>One offer as the planner sees it. <see cref="Value"/> in Exalted for the whole stack, null when it has no price.</summary>
-public readonly record struct RitualOffer(double? Value, int Cost, bool Deferred);
+public readonly record struct RitualOffer(double? Value, int Cost, bool Deferred, int Fee = 0);
 public enum RitualAct { Take, Defer, Spend, Reroll, King, Done }
 /// <summary>One step; <see cref="Offer"/> is -1 for the buttons, <see cref="Left"/> the tribute after it.</summary>
 public readonly record struct RitualStep(RitualAct Act, int Offer, int Left);
@@ -24,11 +24,11 @@ public static class RitualPlanner
     /// <param name="exPerDivine">Exalted per divine.</param>
     /// <param name="tribute">-1 = not read.</param>
     /// <param name="rerolls">-1 = not read (tried as if there was one).</param>
-    /// <param name="fee">Share of the price the game asks to defer.</param>
+    /// <param name="fee">Share of the price the game asks to defer, for offers without a <see cref="RitualOffer.Fee"/>.</param>
     public static RitualPlan Plan(IReadOnlyList<RitualOffer> offers, int tribute, int rerolls, bool king, double fee, double worth, double exPerDivine)
     {
         var steps = new List<RitualStep>(); var left = Math.Max(0, tribute); var missed = -1;
-        int Fee(int k) => (int)Math.Ceiling(offers[k].Cost * fee);
+        int Fee(int k) => offers[k].Fee > 0 ? offers[k].Fee : (int)Math.Ceiling(offers[k].Cost * fee);
         var good = Enumerable.Range(0, offers.Count).Where(k => !offers[k].Deferred && offers[k].Cost > 0 && offers[k].Value >= worth).OrderByDescending(k => offers[k].Value).ToList();
         // Taking one must leave enough to defer the others.
         var reserve = good.Sum(Fee); var take = new List<int>(); var defer = new List<int>();

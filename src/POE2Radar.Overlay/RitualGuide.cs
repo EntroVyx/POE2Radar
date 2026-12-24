@@ -31,7 +31,7 @@ public static class RitualGuide
         void Say(RitualTone t, string s) => lines.Add(new RitualLine(t, s));
         var step = plan.Steps[0]; var king = v.KingButton.W > 0;
         string Worth(int k) => $"Worth {price(values[k]!.Value)}";
-        var cost = step.Offer < 0 ? 0 : v.Deferring ? v.Costs[step.Offer].FullCost : v.Costs[step.Offer].Cost;   // a deferred item that came back asks a little less than its full price
+        var cost = step.Offer < 0 ? 0 : v.Costs[step.Offer].Cost;
         var target = step.Offer >= 0 ? (v.Rewards[step.Offer].X, v.Rewards[step.Offer].Y, v.Rewards[step.Offer].W, v.Rewards[step.Offer].H) : step.Act switch
         { RitualAct.Reroll => v.RerollButton, RitualAct.King => v.KingButton, _ => default };
         var button = step.Offer < 0;
@@ -44,7 +44,7 @@ public static class RitualGuide
                 break;
             case RitualAct.Defer:
                 Say(RitualTone.Title, $"Suggestion: defer {names[step.Offer]}");
-                Say(RitualTone.Text, $"{Worth(step.Offer)}, costs {N(cost)}. Deferring costs {(v.Deferring ? "" : "about ")}{N(v.Deferring ? v.Costs[step.Offer].Cost : (int)Math.Ceiling(cost * fee))}.");
+                Say(RitualTone.Text, $"{Worth(step.Offer)}, costs {N(cost)}. Deferring costs {(v.Deferring ? "" : "about ")}{N(v.Costs[step.Offer].FeeAt(fee))}.");
                 break;
             case RitualAct.Spend:
                 Say(RitualTone.Title, $"Suggestion: take {names[step.Offer]}");
@@ -65,6 +65,7 @@ public static class RitualGuide
         }
         // The hourglass changes what a click on an item does, so it can be the thing to click first.
         if (step.Act == RitualAct.Defer && !v.Deferring) { target = v.DeferButton; button = true; Say(RitualTone.Text, "Click the hourglass, then the item."); }
+        else if (step.Act == RitualAct.King && v.Deferring) { target = v.DeferButton; Say(RitualTone.Text, "Click the hourglass first to turn it off."); }
         else if (step.Act is RitualAct.Take or RitualAct.Spend && v.Deferring) { target = v.DeferButton; button = true; Say(RitualTone.Warn, "The hourglass is on: click it first, or the item is deferred."); }
 
         if (step.Offer >= 0 && unsure[step.Offer]) Say(RitualTone.Warn, "This price is uncertain: check it first.");

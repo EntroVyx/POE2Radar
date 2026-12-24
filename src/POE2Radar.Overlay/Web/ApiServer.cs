@@ -927,6 +927,7 @@ public sealed class ApiServer : IDisposable
             parsed.CurrencyMinEx = Math.Max(0, parsed.CurrencyMinEx);
             parsed.OtherMinEx = Math.Max(0, parsed.OtherMinEx);
             parsed.RitualWorthEx = Math.Clamp(parsed.RitualWorthEx, 1, 1_000_000);
+            parsed.RitualDeferFee = Math.Clamp(parsed.RitualDeferFee, 0.001, 1);
             parsed.MinQuantity = Math.Clamp(parsed.MinQuantity, 0, 100000);
             parsed.League = (parsed.League ?? "").Trim();
             parsed.Categories = (parsed.Categories ?? new())

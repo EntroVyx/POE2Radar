@@ -384,6 +384,18 @@ Check(PriceBook.Choose(new(10, 2, 1), 11) == (10, false), "One hour that agrees 
     Check(Plan(3000, 0, false, new RitualOffer(null, 500, false)).Steps[0].Act == RitualAct.Done, "Unpriced rewards are never suggested");
     var view = new Poe2Live.RitualView([default], [new(0, 0, false)], 3000, 1, false, default, default, default, default);
     Check(!RitualGuide.Readable(view, [150d], 100) && RitualGuide.Readable(view, [5d], 100) && !RitualGuide.Readable(view with { Tribute = -1 }, [5d], 100), "No suggestion from half a reading");
+    // Real numbers from a window with returned items, hourglass off and on.
+    Poe2Live.RitualCost[] off = [new(4016, 4100, false), new(962, 12125, false), new(17092, 21364, false)], on = [new(205, 4100, false), new(607, 12125, false), new(1069, 21364, false)];
+    Check(!Poe2Live.IsDeferring("offer tribute to the king", off) && Poe2Live.IsDeferring("defer item", on), "The button says whether the hourglass is on");
+    Check(!Poe2Live.IsDeferring("", off) && Poe2Live.IsDeferring("", on), "The prices say it in another language");
+    var back = new Poe2Live.RitualCost(17092, 21364, false);
+    Check(back.FeeAt(0.05) == 1069 && (back with { Fee = 1070 }).FeeAt(0.05) == 1070, "The fee is a share of the full price");
+    var plan5 = RitualPlanner.Plan([new RitualOffer(140, 17092, false, 1069)], 5098, 2, true, 0.1, 100, 300);
+    Check(plan5.Steps is [{ Act: RitualAct.Defer, Left: 4029 }, { Act: RitualAct.Reroll }], "The exact fee is used");
+    var open = new Poe2Live.RitualView([new(default, null, "Omen", true, 10, 10, 70, 70)], [back with { Fee = 1069 }], 5098, 2, true, (0, 0, 500, 500), default, (400, 10, 50, 50), (200, 450, 100, 50));
+    var said = RitualGuide.Build(open, ["Omen"], [140d], [false], plan5, 0.05, 100, v => $"{v:0} ex");
+    Check(said.ArrowX == 10 && !said.ArrowDown && said.Lines.All(l => l.Text != "Click the hourglass, then the item."), "With the hourglass on, the arrow is on the item to defer");
+    Check(RitualGuide.Build(open with { Deferring = false }, ["Omen"], [140d], [false], plan5, 0.05, 100, v => $"{v:0} ex").ArrowX == 425, "With it off, on the hourglass");
 }
 
 var cache = Path.GetTempFileName();

@@ -901,15 +901,16 @@ public sealed partial class RadarApp : IDisposable
             if (!ReferenceEquals(_ritualRender, RitualRender.Closed)) _ritualRender = RitualRender.Closed;
             return;
         }
-        var rewards = _live.ReadRitualRewards(inGameState, _window.Width, _window.Height);
+        // The Favours window is recognised by its buttons, so it is still read while the hourglass is on. It also gives the costs;
+        // War Spoils and Provisions have none and are recognised by their text.
+        var view = _live.ReadRitual(inGameState, _window.Width, _window.Height);
+        if (view is not { Rewards.Count: > 0 }) view = null;
+        var rewards = view?.Rewards ?? _live.ReadRitualRewards(inGameState, _window.Width, _window.Height);
         if (rewards.Count == 0)
         {
             if (!ReferenceEquals(_ritualRender, RitualRender.Closed)) _ritualRender = RitualRender.Closed;
             return;
         }
-        // The Favours window also gives the costs. War Spoils and Provisions have none.
-        var view = _live.ReadRitual(inGameState, _window.Width, _window.Height);
-        if (view is { Rewards.Count: > 0 }) rewards = view.Rewards.ToList(); else view = null;
         var labels = new List<RitualLabel>(rewards.Count);
         var names = new List<string>(rewards.Count); var values = new List<double?>(rewards.Count); var unsure = new List<bool>(rewards.Count);
         foreach (var r in rewards)
@@ -926,8 +927,7 @@ public sealed partial class RadarApp : IDisposable
             if (pr is not { } p) continue;                       // unknown reward → no label
             var total = p.Exalted * Math.Max(1, r.Stack);
             var thin = p.LowConfidence(cfg.MinQuantity);
-            var tribute = view is { Deferring: true } ? cost.FullCost : cost.Cost;
-            var perTribute = tribute > 0 ? $"{total * 1000 / tribute:0.#}/1k" : null;
+            var perTribute = cost.Fee > 0 ? $"fee {cost.Fee:N0}" : cost.Cost > 0 ? $"{total * 1000 / cost.Cost:0.#}/1k" : null;
             var text = _priceBook.Format(total) + (thin ? " ?" : "");
             // Value tier (absolute Exalted): ≥5 ex green, <0.5 ex dim red, else amber (same palette as runeforge).
             var color = thin ? 0xFF9A9488u : total >= 5.0 ? 0xFF66E066u : total < 0.5 ? 0xFFE06666u : 0xFFE6C84Du;

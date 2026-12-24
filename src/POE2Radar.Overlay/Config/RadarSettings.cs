@@ -671,6 +671,8 @@ public sealed class GroundItemSettings
     // Ritual: suggest what to take, defer, reroll or give to the king. Rewards worth at least this many Exalted are worth stopping for.
     public bool RitualGuide { get; set; } = true;
     public double RitualWorthEx { get; set; } = 100;
+    /// <summary>Share of the full price the game asks to defer a reward. Learned from the window, since passives change it.</summary>
+    public double RitualDeferFee { get; set; } = 0.1;
     // Which item-value category GROUPS get a ground label (see RadarApp.CategoryGroup). Default: uniques +
     // the high-value stackables. Empty list ⇒ nothing shows.
     public List<string> Categories { get; set; } = new()

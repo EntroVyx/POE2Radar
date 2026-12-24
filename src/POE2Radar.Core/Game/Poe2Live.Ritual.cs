@@ -4,9 +4,13 @@ public sealed partial class Poe2Live
 {
     // Reading the Favours window (costs, tribute, rerolls, buttons) comes from Polatto's POE2Radar fork (MIT).
 
-    /// <summary>What the game asks for one reward. <see cref="Cost"/> is the number the tooltip shows right now: the price, or the fee
-    /// to defer while the hourglass is on; <see cref="FullCost"/> is always the price.</summary>
-    public readonly record struct RitualCost(int Cost, int FullCost, bool Deferred);
+    /// <summary>What the game asks for one reward. <see cref="Cost"/> is what taking it costs now, <see cref="FullCost"/> what it cost before
+    /// any discount for having been deferred, <see cref="Fee"/> the exact fee to defer it (known only while the hourglass is on, else 0).</summary>
+    public readonly record struct RitualCost(int Cost, int FullCost, bool Deferred, int Fee = 0)
+    {
+        /// <summary>The fee to defer it. The game asks a share of the full price, also for an item that came back cheaper.</summary>
+        public int FeeAt(double share) => Fee > 0 ? Fee : (int)Math.Ceiling(FullCost * share);
+    }
 
     /// <summary>The open Favours window. Rects are screen pixels; a button that isn't there has no width.
     /// <see cref="Tribute"/> / <see cref="Rerolls"/>: -1 when not read.</summary>
@@ -52,7 +56,7 @@ public sealed partial class Poe2Live
             if (items > most) { most = items; grid = el; }
         }
 
-        var rewards = new List<RitualReward>(); var costs = new List<RitualCost>(); var deferring = 0;
+        var rewards = new List<RitualReward>(); var costs = new List<RitualCost>();
         if (grid != 0 && ChildSpan(grid, out var gf, out var gn))
             for (long i = 0; i < gn; i++)
             {
@@ -65,12 +69,42 @@ public sealed partial class Poe2Live
                 {
                     deferred = now == Poe2.Ritual.CostDeferred;
                     if (!deferred) { cost = now; full = price; }
-                    if (cost > 0 && cost * 2 < full) deferring++;           // a deferred item that came back is only a little cheaper; the fee is a tenth
                 }
                 rewards.Add(new RitualReward(rarity, art, name, identified, x, y, w, h, stack is > 1 and <= 1000000 ? stack : 1));
                 costs.Add(new RitualCost(cost, full, deferred));
             }
-        return new RitualView(rewards, costs, tribute, rerolls, deferring > 0, Rect(window), Rect(dice), Rect(NamedChild(window, Poe2.Ritual.DeferButton)), Rect(NamedChild(window, Poe2.Ritual.KingButton)));
+        // With the hourglass on, the tiles hold the deferral fee and the king's button says "defer item".
+        var button = NamedChild(window, Poe2.Ritual.KingButton);
+        var deferring = IsDeferring(ButtonText(button), costs);
+        for (var i = 0; i < costs.Count; i++)
+        {
+            var c = costs[i]; var key = (rewards[i].Art, rewards[i].Name, rewards[i].Stack, c.FullCost);
+            if (c.Deferred || c.Cost == 0) continue;
+            if (!deferring) _ritualPrices[key] = c.Cost;
+            else costs[i] = c with { Cost = _ritualPrices.TryGetValue(key, out var seen) ? seen : c.FullCost, Fee = c.Cost };
+        }
+        return new RitualView(rewards, costs, tribute, rerolls, deferring, Rect(window), Rect(dice), Rect(NamedChild(window, Poe2.Ritual.DeferButton)), Rect(button));
+    }
+
+    // Price of each offer as last seen with the hourglass off. A deferred item that came back asks less than its full price, and the
+    // window only gives the fee while the hourglass is on.
+    private readonly Dictionary<(string? Art, string? Name, int Stack, int FullCost), int> _ritualPrices = new();
+
+    /// <summary>Is the hourglass on? The button says so; in another language, every price drops to the same small share of the full one.</summary>
+    public static bool IsDeferring(string button, IReadOnlyList<RitualCost> costs)
+    {
+        if (button.Contains("defer", StringComparison.OrdinalIgnoreCase)) return true;
+        if (button.Contains("tribute", StringComparison.OrdinalIgnoreCase)) return false;
+        var shares = costs.Where(c => !c.Deferred && c.FullCost >= 500).Select(c => (double)c.Cost / c.FullCost).ToList();
+        return shares.Count > 0 && shares.Max() < 0.5 && shares.Max() - shares.Min() < 0.01;
+    }
+
+    private string ButtonText(nint button)
+    {
+        if (button == 0 || !ChildSpan(button, out var f, out var n)) return "";
+        for (long i = 0; i < n && i < 8; i++)
+            if (ReadStdWString(Ptr(f + (nint)(i * 8)) + Poe2.UiElement.Text) is { Length: > 0 } text) return text;
+        return "";
     }
 
     private bool UiVisible(nint el) => el != 0 && _reader.TryReadStruct<uint>(el + Poe2.UiElement.Flags, out var flags) &&
