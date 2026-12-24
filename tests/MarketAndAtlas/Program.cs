@@ -377,13 +377,20 @@ Check(PriceBook.Choose(new(10, 2, 1), 11) == (10, false), "One hour that agrees 
     Check(Plan(3000, 1, true, new RitualOffer(150, 2000, false)).Steps[0] is { Act: RitualAct.Take, Offer: 0, Left: 1000 }, "Affordable reward above the threshold is taken");
     Check(Plan(500, 1, true, new RitualOffer(150, 2000, false)).Steps[0] is { Act: RitualAct.Defer, Left: 300 }, "Too expensive now: deferred");
     Check(Plan(100, 1, true, new RitualOffer(150, 2000, false)) is { Missed: 0 }, "Not even deferrable: reported");
-    Check(Plan(1500, 1, true, new RitualOffer(90, 500, false)).Steps[0].Act == RitualAct.Reroll, "Nothing above the threshold: reroll");
+    Check(Plan(1500, 1, true, new RitualOffer(90, 500, false)).Steps is [{ Act: RitualAct.Defer, Left: 1450 }, { Act: RitualAct.Reroll, Left: 450 }], "A good deal is deferred before the reroll");
+    Check(Plan(1040, 1, true, new RitualOffer(90, 500, false)).Steps[0].Act == RitualAct.Reroll, "The fee never costs the reroll");
+    Check(Plan(1500, 1, true, new RitualOffer(4, 500, false)).Steps[0].Act == RitualAct.Reroll, "Poor deals are not deferred");
     Check(Plan(900, 0, true, new RitualOffer(90, 500, false)).Steps is [{ Act: RitualAct.Spend }, { Act: RitualAct.King, Left: 0 }], "Leftover tribute buys what beats the king, he gets the rest");
     Check(Plan(900, 0, true, new RitualOffer(4, 500, false)).Steps[0].Act == RitualAct.King, "The king beats a poor deal");
     Check(Plan(3000, 1, true, new RitualOffer(150, 2000, true)).Steps[0].Act == RitualAct.Reroll, "An already deferred reward is left alone");
     Check(Plan(3000, 0, false, new RitualOffer(null, 500, false)).Steps[0].Act == RitualAct.Done, "Unpriced rewards are never suggested");
     var view = new Poe2Live.RitualView([default], [new(0, 0, false)], 3000, 1, false, default, default, default, default);
     Check(!RitualGuide.Readable(view, [150d], 100) && RitualGuide.Readable(view, [5d], 100) && !RitualGuide.Readable(view with { Tribute = -1 }, [5d], 100), "No suggestion from half a reading");
+    // A real window: 891 tribute left, one reroll that can't be paid. Bartering, Amelioration, Sinistral, Greater, Ancients, Stocky Mitts.
+    RitualOffer[] window = [new(7.77, 152, false, 8), new(34.53, 1078, false, 55), new(15.57, 610, false, 41), new(5.41, 245, false, 12), new(12.14, 640, false, 32), new(22.74, 4426, false, 205), new(140.83, 0, true)];
+    string Order(bool hourglass) => string.Join(" ", RitualPlanner.Plan(window, 891, 1, true, 0.05, 100, 312.9, hourglass).Steps.Select(s => $"{s.Act}{s.Offer}:{s.Left}"));
+    Check(Order(false) == "Spend0:739 Spend2:129 Defer1:74 Defer3:62 Defer4:30 King-1:0", "What does not fit is deferred before the king gets the rest: " + Order(false));
+    Check(Order(true).StartsWith("Defer1:836") && Order(true).EndsWith("Spend2:30 King-1:0"), "With the hourglass on, deferring comes first: " + Order(true));
     // Real numbers from a window with returned items, hourglass off and on.
     Poe2Live.RitualCost[] off = [new(4016, 4100, false), new(962, 12125, false), new(17092, 21364, false)], on = [new(205, 4100, false), new(607, 12125, false), new(1069, 21364, false)];
     Check(!Poe2Live.IsDeferring("offer tribute to the king", off) && Poe2Live.IsDeferring("defer item", on), "The button says whether the hourglass is on");

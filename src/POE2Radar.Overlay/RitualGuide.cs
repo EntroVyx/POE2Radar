@@ -63,6 +63,7 @@ public static class RitualGuide
                 Say(RitualTone.Text, king ? "The tribute is gone." : "The king takes no tribute on this map.");
                 break;
         }
+        if (step.Act == RitualAct.Defer && values[step.Offer] < worth && plan.Steps[^1].Act == RitualAct.Reroll) Say(RitualTone.Text, "Do it before the reroll, which removes it or raises its price.");
         // The hourglass changes what a click on an item does, so it can be the thing to click first.
         if (step.Act == RitualAct.Defer && !v.Deferring) { target = v.DeferButton; button = true; Say(RitualTone.Text, "Click the hourglass, then the item."); }
         else if (step.Act == RitualAct.King && v.Deferring) { target = v.DeferButton; Say(RitualTone.Text, "Click the hourglass first to turn it off."); }

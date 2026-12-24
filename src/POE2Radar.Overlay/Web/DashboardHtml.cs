@@ -807,7 +807,7 @@ internal static class DashboardHtml
             <h3>Ritual</h3>
             <div class="row"><div class="rl">Suggest the next step<small>what to take, defer, reroll or give to the king in the Favours window</small></div>
               <label class="sw"><input type="checkbox" data-gi="ritualGuide"><span class="track"></span><span class="knob"></span></label></div>
-            <div class="row"><div class="rl">Worth taking from<small>exalted; rewards below this are only bought with leftover tribute</small></div>
+            <div class="row"><div class="rl">Worth taking from<small>exalted; cheaper rewards are taken or deferred only when they beat the king</small></div>
               <input class="numin" type="number" step="10" min="1" data-gi="ritualWorthEx"></div>
           </div>
 

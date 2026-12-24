@@ -9,8 +9,8 @@ public readonly record struct RitualStep(RitualAct Act, int Offer, int Left);
 public sealed record RitualPlan(IReadOnlyList<RitualStep> Steps, int Missed);
 
 /// <summary>
-/// What to do with the tribute of this map (it doesn't carry over): take or defer what is worth stopping for, reroll, spend the rest where it
-/// yields more than the king, and give him what is left. Pure logic; the rule comes from the Cavaleiros do Redondo overlay, with the exact
+/// What to do with the tribute of this map (it doesn't carry over): take or defer what is worth stopping for, defer the good deals and reroll,
+/// then take or defer whatever yields more than the king, and give him what is left. Pure logic; the rule comes from the Cavaleiros do Redondo overlay, with the exact
 /// costs the game sends instead of ranges. Taken from Polatto's POE2Radar fork (MIT), with an adjustable threshold and Exalted as the unit.
 /// </summary>
 public static class RitualPlanner
@@ -25,30 +25,42 @@ public static class RitualPlanner
     /// <param name="tribute">-1 = not read.</param>
     /// <param name="rerolls">-1 = not read (tried as if there was one).</param>
     /// <param name="fee">Share of the price the game asks to defer, for offers without a <see cref="RitualOffer.Fee"/>.</param>
-    public static RitualPlan Plan(IReadOnlyList<RitualOffer> offers, int tribute, int rerolls, bool king, double fee, double worth, double exPerDivine)
+    /// <param name="deferring">The hourglass is on: list what to defer first, so it is clicked only once.</param>
+    public static RitualPlan Plan(IReadOnlyList<RitualOffer> offers, int tribute, int rerolls, bool king, double fee, double worth, double exPerDivine, bool deferring = false)
     {
-        var steps = new List<RitualStep>(); var left = Math.Max(0, tribute); var missed = -1;
+        var left = Math.Max(0, tribute); var missed = -1;
+        var take = new List<(RitualAct Act, int Offer)>(); var defer = new List<(RitualAct Act, int Offer)>();
         int Fee(int k) => offers[k].Fee > 0 ? offers[k].Fee : (int)Math.Ceiling(offers[k].Cost * fee);
-        var good = Enumerable.Range(0, offers.Count).Where(k => !offers[k].Deferred && offers[k].Cost > 0 && offers[k].Value >= worth).OrderByDescending(k => offers[k].Value).ToList();
-        // Taking one must leave enough to defer the others.
-        var reserve = good.Sum(Fee); var take = new List<int>(); var defer = new List<int>();
-        foreach (var k in good)
-        {
-            reserve -= Fee(k);
-            if (offers[k].Cost <= left - reserve) { take.Add(k); left -= offers[k].Cost; }
-            else if (Fee(k) <= left) { defer.Add(k); left -= Fee(k); }
-            else if (missed < 0) missed = k;
-        }
-        var run = Math.Max(0, tribute);
-        foreach (var k in take) steps.Add(new RitualStep(RitualAct.Take, k, run -= offers[k].Cost));
-        foreach (var k in defer) steps.Add(new RitualStep(RitualAct.Defer, k, run -= Fee(k)));
-
-        if (rerolls != 0 && (left >= RerollCost || tribute < 0)) { steps.Add(new RitualStep(RitualAct.Reroll, -1, Math.Max(0, left - RerollCost))); return new RitualPlan(steps, missed); }
-
         double Yield(int k) => offers[k].Value!.Value * 1000 / offers[k].Cost;
-        foreach (var k in Enumerable.Range(0, offers.Count).Where(k => !good.Contains(k) && !offers[k].Deferred && offers[k].Cost > 0 && offers[k].Value >= Scrap * exPerDivine && (!king || Yield(k) >= KingYield * exPerDivine)).OrderByDescending(Yield))
-            if (offers[k].Cost <= left) steps.Add(new RitualStep(RitualAct.Spend, k, left -= offers[k].Cost));
-        steps.Add(new RitualStep(king && left > 0 ? RitualAct.King : RitualAct.Done, -1, king ? 0 : left));
+        void Defer(int k) { defer.Add((RitualAct.Defer, k)); left -= Fee(k); }
+        // Take what fits, but keep enough to defer the ones that don't.
+        void Share(List<int> wanted, RitualAct act, bool report)
+        {
+            var reserve = wanted.Sum(Fee);
+            foreach (var k in wanted)
+            {
+                reserve -= Fee(k);
+                if (offers[k].Cost <= left - reserve) { take.Add((act, k)); left -= offers[k].Cost; }
+                else if (Fee(k) <= left) Defer(k);
+                else if (report && missed < 0) missed = k;
+            }
+        }
+        var open = Enumerable.Range(0, offers.Count).Where(k => !offers[k].Deferred && offers[k].Cost > 0 && offers[k].Value > 0).ToList();
+        var good = open.Where(k => offers[k].Value >= worth).OrderByDescending(k => offers[k].Value).ToList();
+        Share(good, RitualAct.Take, report: true);
+
+        // Below the threshold, but a better use of tribute than the king.
+        var deals = open.Where(k => offers[k].Value < worth && offers[k].Value >= Scrap * exPerDivine && Yield(k) >= KingYield * exPerDivine).OrderByDescending(Yield).ToList();
+        var reroll = rerolls != 0 && (left >= RerollCost || tribute < 0);
+        // A reroll removes the new offers and makes the returned ones dearer; a deferred one keeps its discount.
+        if (reroll) { foreach (var k in deals) if (left - Fee(k) >= RerollCost) Defer(k); }
+        else Share(deals, RitualAct.Spend, report: false);
+
+        var steps = new List<RitualStep>(); var run = Math.Max(0, tribute);
+        foreach (var (act, k) in deferring ? defer.Concat(take) : take.Concat(defer))
+            steps.Add(new RitualStep(act, k, run -= act == RitualAct.Defer ? Fee(k) : offers[k].Cost));
+        if (reroll) steps.Add(new RitualStep(RitualAct.Reroll, -1, Math.Max(0, left - RerollCost)));
+        else steps.Add(new RitualStep(king && left > 0 ? RitualAct.King : RitualAct.Done, -1, king ? 0 : left));
         return new RitualPlan(steps, missed);
     }
 }
