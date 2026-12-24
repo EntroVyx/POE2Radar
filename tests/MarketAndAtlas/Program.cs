@@ -404,6 +404,8 @@ Check(PriceBook.Choose(new(10, 2, 1), 11) == (10, false), "One hour that agrees 
     Check(Show(true).Marks!.Select(m => m.X).SequenceEqual([100f, 300f, 400f]) && Show(true).ArrowY < 0, "Every item to defer is marked at once");
     Check(Show(false).Marks!.Count == 3 && Show(false).ArrowX == 425, "With the hourglass off they are marked too, and the arrow is on the hourglass");
     Check(new[] { "R1", "R3", "R4" }.All(n => Show(true).Lines.Any(l => l.Text.Contains(n))) && Show(true).Lines.Any(l => l.Text == "Then: take R0."), "The text lists them all and what comes after");
+    foreach (var (text, have) in new[] { ("5.098 Tribute", 5098), ("891 Tribute", 891), ("5.376<craftinglife>{( -1.069 )} Tribute", 5376), ("12,345<craftinglife>{( -11,069 )} Tribute", 12345), ("<red>{891}<craftinglife>{( -55 )} Tribute", 891), ("Tribute", -1) })
+        Check(Poe2Live.ParseTribute(text) == have, "Tribute read from: " + text);
     // Real numbers from a window with returned items, hourglass off and on.
     Poe2Live.RitualCost[] off = [new(4016, 4100, false), new(962, 12125, false), new(17092, 21364, false)], on = [new(205, 4100, false), new(607, 12125, false), new(1069, 21364, false)];
     Check(!Poe2Live.IsDeferring("offer tribute to the king", off) && Poe2Live.IsDeferring("defer item", on), "The button says whether the hourglass is on");

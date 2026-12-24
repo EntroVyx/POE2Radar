@@ -49,8 +49,8 @@ public sealed partial class Poe2Live
                 if (TileItem(kid) != 0) { items++; continue; }
                 if (items > 0) continue;
                 var text = ReadStdWString(kid + Poe2.UiElement.Text);
-                if (text.Length is 0 or > 40) continue;
-                if (text.EndsWith("Tribute", StringComparison.Ordinal)) tribute = Digits(text);                     // "2.203 Tribute"
+                if (text.Length is 0 or > 120) continue;
+                if (text.EndsWith("Tribute", StringComparison.Ordinal)) tribute = ParseTribute(text);                     // "2.203 Tribute"
                 else if (cn == 1 && text.Length <= 2 && text.All(char.IsAsciiDigit)) { rerolls = Digits(text); dice = el; }
             }
             if (items > most) { most = items; grid = el; }
@@ -117,6 +117,15 @@ public sealed partial class Poe2Live
         for (long i = 0; i < n; i++)
             if (Ptr(f + (nint)(i * 8)) is var c && UiVisible(c) && ReadStdWString(c + Poe2.UiElement.Name) == name) return c;
         return 0;
+    }
+
+    /// <summary>"2.203 Tribute", or "5.376&lt;craftinglife&gt;{( -1.069 )} Tribute" while items are selected: the tribute you have, without the
+    /// cost of the selection. -1 when it can't be read.</summary>
+    public static int ParseTribute(string text)
+    {
+        var start = text.IndexOf('{') is var open && open >= 0 && text.TrimStart().StartsWith('<') ? open + 1 : 0;   // the number itself is coloured
+        var end = text.AsSpan(start).IndexOfAny("<({}T");
+        return Digits(end < 0 ? text[start..] : text.Substring(start, end));
     }
 
     private static int Digits(string s)
